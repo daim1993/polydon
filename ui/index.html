@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' file:; img-src 'self' file: blob: data: https://cdn.polyhaven.com https://media.sketchfab.com https://acg-media.struffelproductions.com https://raw.githubusercontent.com; style-src 'self' 'unsafe-inline'; connect-src 'self' file: blob: data:; worker-src blob:"
+    />
+    <title>Polydon</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg width="32" height="34" viewBox="0 0 32 34">
+          <path fill="#bda9ff" d="M16 1 31 9 16 17 1 9Z" />
+          <path fill="#9065ff" d="M1 12 14.5 19.3V33L1 25.5Z" />
+          <path fill="#7145ef" d="M17.5 19.3 31 12V19L17.5 26Z" /></svg
+        >Polydon</strong
+      >
+      <label class="search"
+        ><i data-lucide="search"></i
+        ><input
+          id="query"
+          placeholder="Search assets..."
+          autocomplete="off"
+        /><kbd>Ctrl F</kbd></label
+      >
+      <button class="primary add">
+        <i data-lucide="folder-plus"></i>Add folder
+      </button>
+      <div id="frame">
+        <button data-win="min" title="Minimize">
+          <i data-lucide="minus"></i></button
+        ><button data-win="max" title="Maximize or restore">
+          <i data-lucide="square"></i></button
+        ><button data-win="close" title="Close"><i data-lucide="x"></i></button>
+      </div>
+    </header>
+    <div class="shell">
+      <aside>
+        <nav></nav>
+        <div class="bottom">
+          <button id="help">
+            <i data-lucide="keyboard"></i>Keyboard shortcuts</button
+          ><button id="settings">
+            <i data-lucide="settings-2"></i>Preferences
+          </button>
+        </div>
+      </aside>
+      <main>
+        <section class="heading">
+          <h1>All assets</h1>
+          <span id="count"></span>
+          <div class="push"></div>
+          <button id="refresh" title="Rescan folders">
+            <i data-lucide="refresh-cw"></i></button
+          ><span class="line"></span><i data-lucide="image"></i
+          ><input
+            type="range"
+            aria-label="Thumbnail size"
+            min="148"
+            max="330"
+            value="215"
+            id="scale"
+          />
+          <div class="switch">
+            <button id="grid" class="active" title="Grid view">
+              <i data-lucide="layout-grid"></i></button
+            ><button id="list" title="List view">
+              <i data-lucide="list"></i>
+            </button>
+          </div>
+        </section>
+        <section class="filters">
+          <div id="types"></div>
+          <div class="push"></div>
+          <label class="sort"
+            ><i data-lucide="arrow-down-up"></i
+            ><select id="sort" aria-label="Sort">
+              <option>Default</option>
+              <option>Name A–Z</option>
+              <option>Name Z–A</option>
+              <option>Newest</option>
+              <option>Size</option></select
+            ><i data-lucide="chevron-down"></i
+          ></label>
+        </section>
+        <div id="web" hidden></div>
+        <div id="scroll"><div id="assets"></div><button id="more" hidden>Load more results</button></div>
+        <footer>
+          <span id="status">Indexing…</span>
+          <div class="push"></div>
+          <kbd>Space</kbd> Quick preview <span class="line"></span
+          ><i data-lucide="mouse-pointer-2"></i> Drag to export
+        </footer>
+      </main>
+    </div>
+    <dialog id="modal"></dialog>
+    <output hidden></output>
+    <script src="bundle.js"></script>
+  </body>
+</html>

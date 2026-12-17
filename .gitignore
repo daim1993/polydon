@@ -1,0 +1,14 @@
+node_modules/
+target/
+ui/bundle.js
+__pycache__/
+*.tmp
+*.pending/
+Starter/
+screen.png
+model.png
+online.png
+.env
+.env.*
+*.log
+
