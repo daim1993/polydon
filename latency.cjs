@@ -26,8 +26,8 @@ const { _electron } = require("playwright-core"),
         last = t;
       }, 20);
     });
-    await p.locator("nav [data-view]").nth(5).click();
-    const total = await p.locator("#count").textContent();
+    await p.locator(".folderRow [data-view]").first().click();
+    const total = await p.waitForTimeout(500).then(() => p.locator("#count").textContent());
     await p
       .locator("#query")
       .pressSequentially("unmatched-example-9fb2", { delay: 20 });

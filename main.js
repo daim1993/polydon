@@ -5,87 +5,137 @@ const {
   dialog,
   shell,
   nativeImage,
+  protocol,
+  clipboard,
 } = require("electron");
 const fs = require("fs"),
   path = require("path"),
-  { spawn, execFile } = require("child_process"),
+  { execFile } = require("child_process"),
   { pathToFileURL } = require("url");
+const run = require("util").promisify(execFile);
 const online = require("./online");
 const connector = require("./connector");
-const sharp = require("sharp");
-sharp.cache({ memory: 32, files: 0, items: 16 });
-sharp.concurrency(2);
-const imageFiles = new Map();
-let byPath = new Map();
-let win,
-  engine,
-  allowed = new Set(),
-  queue = [],
-  roots,
-  downloads,
-  state;
-function query(data) {
-  return new Promise((resolve, reject) => {
-    if (!engine || engine.exitCode !== null)
-      return reject(Error("Index unavailable"));
-    queue.push({ resolve, reject });
-    engine.stdin.write(JSON.stringify(data) + "\n");
-  });
+const paths = require("./paths");
+const Engine = require("./engine");
+const { Store, read, write } = require("./store");
+const { Thumbs, look } = require("./thumbs");
+const unreal = require("./unreal");
+const Updates = require("./updater");
+const testing = process.env.POLYDON_TEST;
+app.setAppUserModelId("com.polydon.desktop");
+protocol.registerSchemesAsPrivileged([
+  { scheme: "polydon", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+const updates = new Updates(app.getVersion(), (info) => emit("update", info));
+let win, engine, store, thumbs, roots, downloads, state, temp;
+// Assets already sent to the window. Drags need them without waiting.
+const known = new Map();
+
+const emit = (name, data) => {
+  if (win && !win.isDestroyed()) win.webContents.send("event", name, data);
+};
+function remember(a) {
+  for (const f of a.files) f.url = pathToFileURL(f.path).href;
+  a.modelThumb = !a.image && thumbs.has(a);
+  a.previewUrl = a.preview ? pathToFileURL(a.preview).href : null;
+  if (known.size > 4000) for (const k of [...known.keys()].slice(0, 1500)) known.delete(k);
+  known.delete(a.key);
+  known.set(a.key, a);
+  return a;
 }
-function save() {
-  fs.writeFileSync(state, JSON.stringify(roots));
+async function resolve(keys) {
+  const { assets } = await engine.ask("get", { keys: [keys].flat() });
+  return assets.map(remember);
 }
-function check(file) {
-  if (!allowed.has(file)) throw Error("File is outside library");
+async function asset(key) {
+  const [a] = await resolve(key);
+  if (!a) throw Error("This asset is no longer in the library");
+  return a;
+}
+// Plain data for Blender and Unreal scripts.
+const portable = (a, extra) => ({
+  name: a.name.replace(/\b\w/g, (c) => c.toUpperCase()),
+  kind: a.kind,
+  files: a.files.map(({ path, role, ext, size }) => ({ path, role, ext, size })),
+  tags: a.tags,
+  auto: a.auto,
+  previewPath: a.preview,
+  ...extra,
+});
+const options = (o = {}) => ({
+  ...(Number.isFinite(o.tile) && { tile: Math.max(0.01, Math.min(100, o.tile)) }),
+  ...(Number.isFinite(o.rotation) && { rotation: o.rotation }),
+});
+function manifest(data, ext = ".json") {
+  const file = path.join(temp, "polydon-" + require("crypto").randomUUID() + ext);
+  fs.writeFileSync(file, JSON.stringify(data));
   return file;
 }
+
 const handle = (k, fn) => ipcMain.handle(k, (_, ...a) => fn(...a));
-handle("scan", async () => {
+handle("boot", async () => ({
+  roots,
+  downloads,
+  counts: await engine.ask("counts"),
+  library: publicStore(),
+}));
+const publicStore = () => ({
+  collections: Object.keys(store.data.collections),
+  searches: store.data.searches,
+  settings: store.data.settings,
+  migrated: store.data.migrated,
+});
+let scanTime = 0;
+async function scan() {
   const snapshot = roots.slice();
-  const result = await query({ roots: snapshot });
-  imageFiles.clear();
-  allowed.clear();
-  byPath.clear();
-  for (let a of result.assets) {
-    byPath.set(a.files[0].path, a);
-    for (let f of a.files) {
-      allowed.add(f.path);
-      f.url = pathToFileURL(f.path).href;
-    }
-    const image =
-      a.preview ||
-      a.files.find((f) => ["Image", "Base Color"].includes(f.role))?.path;
-    if (image) {
-      imageFiles.set(a.files[0].path, image);
-      a.hasImage = true;
-    }
-    if (a.preview) a.preview = pathToFileURL(a.preview).href;
-  }
-  return { ...result, roots: snapshot, downloads };
+  const result = await engine.ask("scan", { roots: snapshot });
+  scanTime = result.ms;
+  analyse();
+  return { ...result, roots };
+}
+handle("scan", scan);
+handle("query", (query) => engine.ask("query", { query }));
+handle("assets", async (generation, ids) => {
+  const r = await engine.ask("assets", { generation, ids });
+  r.assets?.forEach(remember);
+  return r;
 });
-handle("thumbnail", async (key) => {
-  const file = imageFiles.get(key);
-  if (!file) return null;
-  try {
-    const data = await sharp(file, {
-      sequentialRead: true,
-      limitInputPixels: 150000000,
-    })
-      .rotate()
-      .resize(440, 440, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 82, effort: 1 })
-      .toBuffer();
-    return "data:image/webp;base64," + data.toString("base64");
-  } catch {
-    return null;
-  }
+handle("resolve", resolve);
+handle("counts", () => engine.ask("counts"));
+handle("duplicates", () => engine.ask("duplicates"));
+for (const op of ["favorite", "tag", "collection", "search", "recent", "setting", "migrate"])
+  handle(op, async (...args) => {
+    await store[op](...args);
+    if (op === "setting" && args[0] === "watch") watch();
+    if (op === "setting" && args[0] === "analyse") analyse();
+    if (op === "setting" && args[0] === "update") updates.automatic(args[1]);
+    return publicStore();
+  });
+handle("storeThumb", async (key, url, custom) => {
+  const a = await asset(key);
+  const file = await thumbs.put(a, url, custom);
+  if (!a.image || custom)
+    await engine.ask("look", { items: { [key]: { stamp: a.modified, ...(await look(file)) } } });
 });
-handle("roots", () => roots);
-handle("search", (q) => query({ q }));
+handle("saveImage", async (name, url) => {
+  const m = /^data:image\/png;base64,(.+)$/.exec(url);
+  if (!m) throw Error("Invalid image");
+  const { filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath("pictures"), safeName(name) + ".png"),
+    filters: [{ name: "PNG image", extensions: ["png"] }],
+  });
+  if (!filePath) return false;
+  await fs.promises.writeFile(filePath, Buffer.from(m[1], "base64"));
+  shell.showItemInFolder(filePath);
+  return true;
+});
+handle("copy", (text) => clipboard.writeText(String(text)));
+
 function add(root) {
   if (!roots.includes(root)) {
     roots.push(root);
-    save();
+    write(state, roots);
+    watch();
   }
 }
 handle("folder", async () => {
@@ -93,15 +143,83 @@ handle("folder", async () => {
     properties: ["openDirectory", "multiSelections"],
   });
   filePaths.forEach(add);
-  return filePaths[0];
+  return { added: filePaths[0], roots };
 });
 handle("remove", (root) => {
   const next = roots.filter((r) => r !== root);
-  fs.writeFileSync(state, JSON.stringify(next));
+  write(state, next);
   roots = next;
+  watch();
   return roots;
 });
-handle("reveal", (file) => shell.showItemInFolder(check(file)));
+handle("reveal", async (key, file) => {
+  const a = await asset(key);
+  shell.showItemInFolder(a.files.find((f) => f.path === file)?.path || a.key);
+});
+
+// Rescan shortly after files change. Slow libraries wait longer between scans.
+let watchers = [],
+  rescan,
+  lastScan = 0;
+function watch() {
+  watchers.forEach((w) => w.close());
+  watchers = [];
+  if (!store.data.settings.watch) return;
+  for (const root of roots)
+    try {
+      const w = fs.watch(root, { recursive: true }, () => {
+        const pause = Math.max(1500, lastScan + scanTime * 10 - Date.now());
+        clearTimeout(rescan);
+        rescan = setTimeout(async () => {
+          lastScan = Date.now();
+          try {
+            const r = await scan();
+            if (r.changed) emit("changed", r);
+          } catch (e) {
+            console.error(e.message);
+          }
+        }, pause);
+      });
+      w.on("error", () => w.close());
+      watchers.push(w);
+    } catch {
+      // Some network drives can't be watched. Refresh still works.
+    }
+}
+
+// Reads colours from preview images in the background, two at a time.
+let analysing = false;
+async function analyse() {
+  if (analysing || !store.data.settings.analyse) return;
+  analysing = true;
+  try {
+    let done = 0;
+    while (store.data.settings.analyse && !win.isDestroyed()) {
+      const { list, left } = await engine.ask("pending", { limit: 32 });
+      if (!list.length) break;
+      const items = {};
+      const work = list.slice();
+      await Promise.all(
+        [0, 1].map(async () => {
+          for (let job; (job = work.pop()); ) {
+            const found = await look(job.image).catch(() => ({ v: [], hex: [], colors: [] }));
+            items[job.key] = { stamp: job.stamp, ...found };
+          }
+        }),
+      );
+      await engine.ask("look", { items });
+      done += list.length;
+      if (done % 1024 < 32) await engine.ask("save");
+      emit("analysis", { left });
+    }
+    if (done) await engine.ask("save");
+  } catch (e) {
+    if (!engine.closing) console.error(e.message);
+  } finally {
+    analysing = false;
+  }
+}
+
 handle("online", (...args) => online.search(...args));
 handle("provider", (key) => {
   const item = online.files.get(key);
@@ -115,35 +233,23 @@ handle("webSearch", (q, site) => {
     Web: "",
   };
   if (typeof q !== "string" || !Object.hasOwn(sites, site)) return;
-  const text = [
-    q.slice(0, 300),
-    "free downloadable 3D assets",
-    sites[site] && "site:" + sites[site],
-  ]
+  const text = [q.slice(0, 300), "free downloadable 3D assets", sites[site] && "site:" + sites[site]]
     .filter(Boolean)
     .join(" ");
-  return shell.openExternal(
-    "https://www.google.com/search?q=" + encodeURIComponent(text),
-  );
+  return shell.openExternal("https://www.google.com/search?q=" + encodeURIComponent(text));
 });
 const active = new Set();
 handle("download", async (id) => {
-  if (active.has(id) || !online.files.has(id) || !/^[\w-]+$/.test(id))
-    throw Error("Invalid download");
+  if (active.has(id) || !online.files.has(id) || !/^[\w-]+$/.test(id)) throw Error("Invalid download");
   active.add(id);
   try {
     let local;
-    if (
-      !fs.existsSync(path.join(downloads, id)) &&
-      online.files.get(id).source === "Sketchfab"
-    ) {
+    if (!fs.existsSync(path.join(downloads, id)) && online.files.get(id).source === "Sketchfab") {
       const { filePaths } = await dialog.showOpenDialog(win, {
         title: "Import the file downloaded from Sketchfab",
         defaultPath: app.getPath("downloads"),
         properties: ["openFile"],
-        filters: [
-          { name: "Sketchfab model", extensions: ["zip", "glb", "fbx"] },
-        ],
+        filters: [{ name: "Sketchfab model", extensions: ["zip", "glb", "fbx"] }],
       });
       local = filePaths[0];
       if (!local) return false;
@@ -160,9 +266,14 @@ handle("window", (action) => {
   if (action === "min") win.minimize();
   if (action === "max") win.isMaximized() ? win.unmaximize() : win.maximize();
 });
-handle("addon", () =>
-  shell.showItemInFolder(path.join(__dirname, "polydon_blender.py")),
-);
+
+handle("update", (action) => {
+  if (action === "check") return updates.check();
+  if (action === "install") updates.install();
+  return updates.info();
+});
+
+handle("addon", () => shell.showItemInFolder(path.join(paths.scripts, "polydon_blender.py")));
 let installing = false;
 const pendingRestart = new Set();
 async function setupConnector(exe) {
@@ -170,7 +281,7 @@ async function setupConnector(exe) {
   installing = true;
   try {
     if (!pendingRestart.has(exe)) {
-      win.webContents.send("connector", "Installing the Blender connector…");
+      emit("notice", "Installing the Blender connector…");
       await connector.install(exe);
       pendingRestart.add(exe);
     }
@@ -180,7 +291,7 @@ async function setupConnector(exe) {
         title: "Polydon",
         message: "Blender connector installed",
         detail:
-          "Save your work and restart Blender once. Drop a material card into the 3D viewport in Object Mode, then click a mesh with the eyedropper.",
+          "Save your work and restart Blender once. Then use Send to Blender, or drop a material card into the 3D viewport in Object Mode and click a mesh with the eyedropper.",
       });
   } catch (error) {
     console.error(error);
@@ -196,62 +307,54 @@ async function setupConnector(exe) {
     installing = false;
   }
 }
-handle("installConnector", () =>
-  setupConnector(connector.installedBlenders()[0] || "unavailable"),
-);
-ipcMain.on("drag", (e, file, bridge) => {
-  if (!allowed.has(file)) return;
-  const card = bridge && byPath.has(file);
-  const connected = card && connector.ready(app.getPath("temp"));
+handle("installConnector", () => setupConnector(connector.installedBlenders()[0] || "unavailable"));
+ipcMain.on("drag", (e, requests, bridge) => {
+  // Each request is an asset key, or a key with one of its files.
+  const items = requests.map(({ key, file }) => ({ a: known.get(key), file: file || key }));
+  if (!items.length || items.some(({ a, file }) => !a?.files.some((f) => f.path === file))) return;
+  let files = items.map((i) => i.file);
+  const connected = bridge && connector.ready(app.getPath("temp"));
   // Blender's native image handler would otherwise create a reference image.
-  if (
-    connected ||
-    (card && byPath.get(file).kind === "Materials" && connector.running())
-  ) {
-    const asset = byPath.get(file);
-    file = path.join(
-      app.getPath("temp"),
-      "polydon-" + require("crypto").randomUUID() + ".polydon",
-    );
-    fs.writeFileSync(file, JSON.stringify(asset));
+  if (connected || (bridge && items.some((i) => i.a.kind === "Materials") && connector.running())) {
+    const list = items.map((i) => portable(i.a));
+    files = [manifest(list.length === 1 ? list[0] : { assets: list }, ".polydon")];
   }
-  if (card && !connected) {
+  if (bridge && !connected) {
     connector
       .dropTarget()
       .then(setupConnector)
       .catch((err) => {
         console.error(err);
-        if (!win.isDestroyed())
-          win.webContents.send(
-            "connector",
-            "Couldn’t detect Blender. Use Install connector in Preferences.",
-          );
+        emit("notice", "Couldn’t detect Blender. Use Install connector in Preferences.");
       });
   }
   e.sender.startDrag({
-    file,
-    icon: nativeImage
-      .createFromPath(path.join(__dirname, "ui", "drag.png"))
-      .resize({ width: 48 }),
+    file: files[0],
+    ...(files.length > 1 && { files }),
+    icon: nativeImage.createFromPath(path.join(__dirname, "ui", "drag.png")).resize({ width: 48 }),
   });
 });
-handle("blender", async (file) => {
+const safeName = (s) => s.replace(/[\\/:*?"<>|]/g, "_").slice(0, 160);
+handle("sendBlender", async (keys, opt) => {
+  const assets = (await resolve(keys)).map((a) => portable(a, options(opt)));
+  if (!assets.length) throw Error("Nothing to send");
+  const version = connector.deliver(app.getPath("temp"), { assets });
+  if (version) return { sent: assets.length, version };
+  return { sent: 0, outdated: connector.ready(app.getPath("temp")), running: connector.running() };
+});
+handle("blender", async (keys, opt) => {
   const blender = connector.installedBlenders()[0];
   if (!blender) throw Error("Blender was not found");
-  const asset = byPath.get(check(file));
+  const assets = (await resolve(keys)).map((a) => portable(a, options(opt)));
+  if (!assets.length) throw Error("Nothing to export");
   const { filePath } = await dialog.showSaveDialog(win, {
-    defaultPath:
-      asset.name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 160) + ".blend",
+    defaultPath: safeName(assets.length === 1 ? assets[0].name : "Polydon library") + ".blend",
     filters: [{ name: "Blender", extensions: ["blend"] }],
   });
-  if (!filePath) return;
-  const manifest = path.join(
-    app.getPath("temp"),
-    "polydon-" + Date.now() + ".json",
-  );
-  fs.writeFileSync(manifest, JSON.stringify(asset));
+  if (!filePath) return null;
+  const file = manifest({ assets });
   try {
-    await require("util").promisify(execFile)(
+    const { stdout } = await run(
       blender,
       [
         "--background",
@@ -260,55 +363,123 @@ handle("blender", async (file) => {
         "--python-exit-code",
         "1",
         "--python",
-        path.join(__dirname, "export.py"),
+        path.join(paths.scripts, "export.py"),
         "--",
-        manifest,
+        file,
         filePath,
       ],
-      { windowsHide: true },
+      { windowsHide: true, maxBuffer: 64e6 },
     );
     shell.showItemInFolder(filePath);
+    return { count: assets.length, failed: [...stdout.matchAll(/^POLYDON_FAILED (.+)$/gm)].map((m) => m[1].trim()) };
   } finally {
-    fs.unlinkSync(manifest);
+    fs.rmSync(file, { force: true });
   }
 });
-app.whenReady().then(() => {
-  const base = process.env.POLYDON_TEST || app.getPath("userData");
-  state = path.join(base, "folders.json");
-  downloads = path.join(
-    process.env.POLYDON_TEST || app.getPath("downloads"),
-    "Polydon",
-  );
-  roots = fs.existsSync(state)
-    ? JSON.parse(fs.readFileSync(state))
-    : [path.join(__dirname, "Starter")];
-  engine = spawn(path.join(__dirname, "target/release/polydon.exe"), [], {
-    windowsHide: true,
-  });
-  require("readline")
-    .createInterface({ input: engine.stdout })
-    .on("line", (s) => queue.shift()?.resolve(JSON.parse(s)));
-  engine.on("close", () =>
-    queue.splice(0).forEach((p) => p.reject(Error("Index closed"))),
-  );
-  win = new BrowserWindow({
-    width: 1440,
-    height: 940,
-    minWidth: 940,
-    minHeight: 640,
-    frame: false,
-    backgroundColor: "#131417",
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      sandbox: true,
-      contextIsolation: true,
-    },
-  });
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("will-navigate", (e) => e.preventDefault());
-  win.loadFile("ui/index.html");
+const unrealScript = path.join(paths.scripts, "polydon_unreal.py");
+handle("sendUnreal", async (keys, opt) => {
+  const assets = (await resolve(keys)).map((a) => portable(a, options(opt)));
+  if (!assets.length) throw Error("Nothing to send");
+  const file = manifest({ assets });
+  const command = `py "${unrealScript.replaceAll("\\", "/")}" "${file.replaceAll("\\", "/")}"`;
+  let r = null,
+    problem;
+  try {
+    r = await unreal.execute(unreal.script(unrealScript, file));
+  } catch (e) {
+    problem = e.message;
+  }
+  // Keep the list on disk when nothing answered, so the manual command can use it.
+  if (!r) return { found: false, command, problem };
+  fs.rmSync(file, { force: true });
+  const line = /^POLYDON_RESULT (.+)$/m.exec(r.output);
+  if (!r.success || !line) {
+    console.error(r.output, r.result);
+    throw Error("Unreal reported an error. See its Output Log.");
+  }
+  return { found: true, project: r.project, version: r.version, ...JSON.parse(line[1]) };
 });
+
+async function thumbnail(request) {
+  const url = new URL(request.url);
+  const key = url.searchParams.get("key");
+  const a = url.hostname === "thumb" && (known.get(key) || (await resolve(key))[0]);
+  const data = a && (await thumbs.get(a));
+  if (!data) return new Response(null, { status: 404 });
+  return new Response(data, {
+    headers: { "Content-Type": "image/webp", "Cache-Control": "max-age=31536000, immutable" },
+  });
+}
+function openRoots() {
+  const saved = read(state, [paths.starter]);
+  roots = Array.isArray(saved) ? saved.filter((r) => typeof r === "string") : [paths.starter];
+  if (app.isPackaged)
+    roots = [
+      ...new Set(
+        roots.map((root) =>
+          path.basename(root) === "Starter" && fs.existsSync(path.join(path.dirname(root), "Polydon.cmd"))
+            ? paths.starter
+            : root,
+        ),
+      ),
+    ];
+}
+// A second window would fight over the same saved index.
+if (!testing && !app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => {
+    if (win?.isMinimized()) win.restore();
+    win?.focus();
+  });
+  app.whenReady().then(() => {
+    const base = testing || app.getPath("userData");
+    fs.mkdirSync(base, { recursive: true });
+    temp = app.getPath("temp");
+    state = path.join(base, "folders.json");
+    downloads = path.join(testing || app.getPath("downloads"), "Polydon");
+    openRoots();
+    store = new Store(path.join(base, "library.json"), (meta) => engine.ask("meta", { meta }));
+    thumbs = new Thumbs(path.join(base, "thumbnails"));
+    const { catalog } = require("./haven");
+    const tags = Object.fromEntries(
+      Object.entries(catalog).map(([id, a]) => [
+        id.toLowerCase(),
+        [...new Set([...(a.categories || []), ...(a.tags || [])].map((t) => t.toLowerCase()))].filter((t) => !t.includes(":")),
+      ]),
+    );
+    engine = new Engine(async (send) => {
+      await send("start", { roots, cache: base, catalog: tags, order: require("./featured.json") });
+      await send("meta", { meta: store.meta });
+    });
+    engine.on("progress", (p) => emit("progress", p));
+    engine.on("restarted", async () => emit("changed", await scan()));
+    engine.on("failed", () => emit("notice", "The index keeps stopping. Restart Polydon."));
+    protocol.handle("polydon", thumbnail);
+    win = new BrowserWindow({
+      width: 1440,
+      height: 940,
+      minWidth: 940,
+      minHeight: 640,
+      frame: false,
+      backgroundColor: "#131417",
+      webPreferences: {
+        preload: path.join(__dirname, "preload.js"),
+        sandbox: true,
+        contextIsolation: true,
+      },
+    });
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (e) => e.preventDefault());
+    win.loadFile("ui/index.html");
+    watch();
+    if (app.isPackaged && !testing) updates.attach(require("electron-updater").autoUpdater, store.data.settings.update);
+    setTimeout(() => thumbs.trim().catch((e) => console.error(e.message)), 30000).unref();
+  });
+}
+// Quitting to install an update skips window-all-closed, and the index must not hold its own file open.
+app.on("will-quit", () => engine?.close());
 app.on("window-all-closed", () => {
-  engine?.kill();
+  watchers.forEach((w) => w.close());
+  engine?.close();
   app.quit();
 });

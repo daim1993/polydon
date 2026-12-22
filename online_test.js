@@ -26,7 +26,7 @@ Promise.all(
 )
   .then(() => {
     let r = JSON.parse(
-      require("child_process").execFileSync("target/release/polydon.exe", {
+      require("child_process").execFileSync(require("./paths").indexer, {
         input: JSON.stringify({ roots: [root] }) + "\n",
       }),
     );

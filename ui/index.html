@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self' file:; img-src 'self' file: blob: data: https://cdn.polyhaven.com https://media.sketchfab.com https://acg-media.struffelproductions.com https://raw.githubusercontent.com; style-src 'self' 'unsafe-inline'; connect-src 'self' file: blob: data:; worker-src blob:"
+      content="default-src 'self' file:; script-src 'self' file: 'wasm-unsafe-eval' blob:; img-src 'self' file: blob: data: polydon: https://cdn.polyhaven.com https://media.sketchfab.com https://acg-media.struffelproductions.com https://raw.githubusercontent.com; style-src 'self' 'unsafe-inline'; connect-src 'self' file: blob: data: polydon:; worker-src blob:; font-src 'self' file:"
     />
     <title>Polydon</title>
     <link rel="stylesheet" href="style.css" />
@@ -24,7 +24,11 @@
           id="query"
           placeholder="Search assets..."
           autocomplete="off"
-        /><kbd>Ctrl F</kbd></label
+          spellcheck="false"
+          aria-label="Search"
+        /><button id="save" title="Save this search" hidden>
+          <i data-lucide="bookmark-plus"></i></button
+        ><kbd>Ctrl F</kbd></label
       >
       <button class="primary add">
         <i data-lucide="folder-plus"></i>Add folder
@@ -41,7 +45,9 @@
       <aside>
         <nav></nav>
         <div class="bottom">
-          <button id="help">
+          <button id="updateReady" hidden>
+            <i data-lucide="download"></i>Restart to update</button
+          ><button id="help">
             <i data-lucide="keyboard"></i>Keyboard shortcuts</button
           ><button id="settings">
             <i data-lucide="settings-2"></i>Preferences
@@ -52,6 +58,7 @@
         <section class="heading">
           <h1>All assets</h1>
           <span id="count"></span>
+          <div id="viewTools"></div>
           <div class="push"></div>
           <button id="refresh" title="Rescan folders">
             <i data-lucide="refresh-cw"></i></button
@@ -74,10 +81,12 @@
         </section>
         <section class="filters">
           <div id="types"></div>
+          <span class="line"></span>
+          <div id="chips"></div>
           <div class="push"></div>
           <label class="sort"
             ><i data-lucide="arrow-down-up"></i
-            ><select id="sort" aria-label="Sort">
+            ><span id="sortName">Default</span><select id="sort" aria-label="Sort">
               <option>Default</option>
               <option>Name A–Z</option>
               <option>Name Z–A</option>
@@ -87,16 +96,19 @@
           ></label>
         </section>
         <div id="web" hidden></div>
+        <div id="note" hidden></div>
         <div id="scroll"><div id="assets"></div><button id="more" hidden>Load more results</button></div>
         <footer>
-          <span id="status">Indexing…</span>
+          <span id="status">Opening library…</span>
+          <span id="reading"></span>
           <div class="push"></div>
-          <kbd>Space</kbd> Quick preview <span class="line"></span
-          ><i data-lucide="mouse-pointer-2"></i> Drag to export
+          <kbd>Space</kbd> Preview <span class="line"></span
+          ><i data-lucide="mouse-pointer-2"></i> Drag into other apps
         </footer>
       </main>
     </div>
-    <dialog id="modal"></dialog>
+    <div id="bar" hidden></div>
+    <dialog id="modal" tabindex="-1"></dialog>
     <output hidden></output>
     <script src="bundle.js"></script>
   </body>

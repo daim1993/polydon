@@ -1,8 +1,16 @@
 # Polydon
 
-A Windows desktop asset browser built with Rust, Electron and Three.js, with an optional Blender connector.
+A Windows desktop asset browser built with Rust, Electron and Three.js, with live links to Blender and Unreal.
 
-## Getting started on Windows
+## Install on Windows x64
+
+Download the newest **Polydon-Setup** file from [Releases](https://github.com/daim1993/polydon-releases/releases/latest), run it and follow the setup wizard. Open Polydon from the Start menu or desktop. The installer includes the runtime, Rust binaries, Blender connector and 24 starter assets. Browsing local files works offline. Online libraries require internet access. Blender is optional and installed separately.
+
+This build is unsigned. Windows may show an unknown-publisher warning. Uninstall through Windows Settings → Apps → Installed apps. Library preferences and downloaded assets are preserved. The optional Blender add-on can be removed through Blender Preferences.
+
+Polydon checks for a new version when it opens and every few hours, downloads it in the background and installs it when you close the app. Turn this off, or check yourself, in Preferences → Updates.
+
+## Run from source on Windows
 
 Install Node.js, Rust with Cargo and Windows curl. In the cloned folder run
 
@@ -12,28 +20,64 @@ npm run starter
 npm start
 ```
 
-The optional `npm run starter` downloads 24 Poly Haven assets for the demo and smoke tests. You can skip it and add your own folders. After building, double-click **Polydon.cmd** to launch.
+The optional `npm run starter` downloads 24 Poly Haven assets for the demo and smoke tests. You can skip it and add your own folders. Double-click **Polydon.cmd** to launch. It rebuilds whatever changed since the last start.
 
 ## Using the library
 
-- Choose **Add folder** to index local or mounted folders. The scanner reads files in place. Cloud placeholders may download as previews load. Refresh after changing files on disk. Click **×** beside a folder or use Preferences to remove it from the index. Original files stay on disk.
-- The grid uses resized image thumbnails. Models and HDRIs over 8 MiB without preview images show a format and size badge. Double-click to load the full preview.
-- Search names, paths and formats with **Ctrl F**. Click a card and press **Space** or double-click it. Use the arrow keys to move between assets. Drag to orbit, scroll to zoom, and press **Tab** on a material to see the base texture repeated.
-- Drag a card to transfer the primary file. Drag individual files from the inspector for native file transfer. Destination applications control support for dropped files.
-- **Export to Blender** uses a local Blender installation under Program Files/Blender Foundation to write a separate .blend file. The exporter supports glTF, GLB, OBJ, FBX, STL and PLY models, standard PBR image sets, and HDR/EXR environments. It preserves existing model materials and assigns detected maps to unmaterialed meshes. Packed channels and unusual naming conventions may require adjustments.
-- Drop a library card onto Blender 4.2+ installed under Program Files/Blender Foundation. The first drag installs the connector for your Windows user. Save your work and restart Blender once. Alternatively, choose Preferences → Install connector now before opening Blender. The installer backs up existing saved preferences as userpref.before-polydon.blend before enabling the add-on.
-- Drop a **material card** into the 3D viewport in Object Mode. Click the target mesh with the eyedropper to replace its active material. Esc or right-click cancels. Use Material Preview or Rendered shading to see the texture. HDRIs replace the scene world. Card drags use temporary .polydon manifests containing local paths. Hold Shift when starting a drag or use individual files for native transfer. Turn off Automatic Blender connector in Preferences to stop automatic installation and use native drags exclusively.
+**Folders.** Choose **Add folder** to index local or mounted folders. Files are read in place and never moved. The index is saved, so the library opens immediately, then Polydon checks the disk for changes. Changes made while it is open appear by themselves. Remove a folder with **×** or in Preferences. Original files stay on disk.
+
+**Search.** Press **Ctrl F** and type. Small typos are fine. These filters can be combined, and a leading minus excludes:
+
+| Type | To find |
+| --- | --- |
+| `tag:wood` | Your tags and the Poly Haven catalog's tags |
+| `color:brown` | Assets whose preview is mostly that color |
+| `ext:fbx` `kind:material` | One format or type |
+| `res:>=4k` `size:>50mb` | Texture resolution from the file name, or total size |
+| `in:kitchen` | Part of a folder name |
+| `is:favorite` `is:untagged` | Favorites, or assets you haven't tagged |
+
+The bookmark in the search box saves a search to the sidebar. **Filters** offers the same choices with counts.
+
+**Organize.** Click, Ctrl-click or Shift-click to select, or right-click for every action. **F** favorites, **T** tags, **C** adds to a collection and **S** finds similar assets. Similarity compares the colors, layout and surface detail of preview images. It does not recognize objects. **Duplicates** finds main files with identical contents.
+
+**View.** Hover a card to turn the asset in place. Press **Space** for the viewer, which has clay, color, normal, UV and wireframe views, lighting from any HDRI in your library with a matching shadow, exposure, animation playback, mesh statistics and 4K image export. Materials can be shown on six shapes, tiled and displaced. HDRIs show test spheres. The viewer opens glTF, GLB (including Draco and Meshopt), OBJ, FBX, STL and PLY. Other formats such as .blend, .max and .c4d stay searchable and draggable.
+
+**Blender.** Install the connector from Preferences and restart Blender once. It needs Blender 4.2 or newer under Program Files/Blender Foundation.
+
+- **Send to Blender** (B) adds the selection to the open Blender window. Models land on the 3D cursor. One material goes onto the selected objects.
+- Drop a material card on the 3D viewport in Object Mode, then click a mesh with the eyedropper. Esc cancels. Hold Shift while dragging to use the original files instead.
+- **Export .blend** writes a packed file. Several assets become a Blender asset library with catalogs, tags and previews. Save it in a folder listed under Blender's File Paths → Asset Libraries.
+- Packed occlusion/roughness/metallic maps, gloss maps and DirectX normals are wired automatically. Occlusion and displacement maps are not connected.
+
+**Unreal.** **Send to Unreal** (U) imports into the open project under Content/Polydon and builds a material from each texture set. Once per project, turn on the Python Editor Script Plugin, then Edit → Project Settings → Python → Enable Remote Execution. Unreal must run on the same computer. STL and PLY files are not supported by Unreal.
+
+**Online.**
+
 - **Online → All sources** searches Poly Haven, ambientCG, Sketchfab and Khronos together. Select a source to narrow your search. Load more results at the bottom of the list. Poly Haven can fall back to the bundled catalog. The starter library contains 24 [Poly Haven](https://polyhaven.com/) assets.
 - Download 1K Poly Haven assets, 1K ambientCG materials and HDRIs, and Khronos sample GLBs into Downloads/Polydon. Check the license on the asset page before using it. Double-click a Sketchfab card to see the creator and license, download through your Sketchfab account, then choose **Import downloaded file** for ZIP, GLB or FBX. Credits are saved alongside the model. Import the matching file to keep the attribution accurate.
 - Online queries go to the relevant search providers. Thumbnails load from their servers. Web, Fab, CGTrader and TurboSquid buttons open a Google search in your default browser. Local search stays on your computer.
 
+## Releasing an update
+
+Double-click **Release.cmd**, or run `npm version minor` and `git push --follow-tags`. The version tag starts `.github/workflows/build.yml`, which tests Polydon on Windows, builds the installer, installs it, tests that copy, and only then publishes it to [polydon-releases](https://github.com/daim1993/polydon-releases). Installed copies pick it up from there. A failed test publishes nothing.
+
+One-time setup:
+
+1. Create a **public** repository named `polydon-releases` with a README.
+2. Create a [fine-grained access token](https://github.com/settings/personal-access-tokens/new) limited to `polydon-releases`, with **Contents: Read and write**.
+3. In this repository, open Settings → Secrets and variables → Actions and add it as `RELEASES_TOKEN`. Renew it before it expires, or releases will stop.
+
 ## Development
+
+To build the offline installer on Windows x64, run `npm ci`, `npm run starter` and `npm run dist`. The installer is written to `dist/`. Run `node installed_test.js` to check the unpacked application or pass the path to an installed Polydon.exe as its argument.
 
 Install Node.js, Rust with Cargo and Windows curl. Run `npm install`, then `npm start`. The build script checks the user Cargo bin directory automatically. Rebuild after editing Rust or renderer sources. Close Polydon before rebuilding on Windows.
 
-- `cargo test --release` checks filename classification.
-- `npm test` runs an Electron smoke test with an isolated profile. Set TEST_DOWNLOAD=yes to include a live Poly Haven download.
-- `node inspect.js` writes starter manifests for `node check-blender.js`, which checks Blender 5.3 registration, material setup and three exports in the temporary directory.
+- `npm test` runs the Rust tests, the interface tests with isolated profiles, and the Unreal connection against a simulated editor. The Unreal test needs Python.
+- `npm run test:scale` builds a pretend library of 100,000 assets in the temporary folder and measures it.
+- `npm run test:blender` checks the connector, material setup and exports in your newest Blender.
 
-Rust handles scanning, grouping, dependency matching and indexed text search. Electron handles filesystem dialogs, downloads, native drags and Blender launch. The sandboxed renderer uses Three.js for interactive previews. The index is rebuilt in memory on launch. Unsupported preview formats such as .blend, .max and .c4d remain searchable and draggable. No machine-learning search or paid-provider connections are included.
+Rust handles scanning, the saved index, search, duplicates and similarity. Electron's main process handles files, thumbnails, downloads, native drags, Blender and Unreal. The sandboxed renderer uses Three.js and keeps only the visible cards in the page.
 
+Your data is in `%APPDATA%/polydon`: `library.json` holds favorites, tags, collections and saved searches, and is the file to back up. `index.json`, `looks.json` and `thumbnails` are caches and can be deleted.

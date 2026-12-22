@@ -1,6 +1,6 @@
 let fs = require("fs"),
   assets = JSON.parse(
-    require("child_process").execFileSync("target/release/polydon.exe", {
+    require("child_process").execFileSync(require("./paths").indexer, {
       input:
         JSON.stringify({ roots: [require("path").resolve("Starter")] }) + "\n",
     }),

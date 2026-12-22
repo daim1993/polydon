@@ -1,7 +1,9 @@
 const { execFileSync } = require("child_process"),
   path = require("path");
+const blender = require("./connector").installedBlenders()[0];
+if (!blender) throw Error("Blender 4.2 or newer is required");
 execFileSync(
-  "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe",
+  blender,
   [
     "--background",
     "--factory-startup",
@@ -15,7 +17,7 @@ execFileSync(
 );
 for (let type of ["Models", "Materials", "HDRIs"])
   execFileSync(
-    "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe",
+    blender,
     [
       "--background",
       "--factory-startup",

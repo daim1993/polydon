@@ -1,26 +1,38 @@
 {
   "name": "polydon",
-  "version": "1.0.0",
-  "description": "",
+  "version": "2.1.0",
+  "description": "Polydon desktop browser for 3D models, materials and HDRIs",
   "main": "main.js",
   "scripts": {
     "start": "node build.js && electron .",
     "starter": "node haven.js --starter",
-    "test": "node smoke.js && node folders_test.js",
-    "test:connector": "node connector_test.js"
+    "test": "cargo test --release --bin polydon && node build.js && node smoke.js && node folders_test.js && node unreal_test.js && node update_test.js",
+    "test:scale": "node scale_test.js",
+    "test:blender": "node inspect.js && node check-blender.js",
+    "test:connector": "node connector_test.js",
+    "dist": "node build.js && node installer-icon.js && electron-builder --win nsis --x64 --publish never"
   },
   "keywords": [],
-  "author": "",
+  "author": "Polydon",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "adm-zip": "^0.6.1",
+    "electron-updater": "^6.8.11",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
     "electron": "^41.10.7",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "lucide": "^1.91.0",
     "playwright-core": "^1.66.0",
-    "sharp": "^0.35.6",
     "three": "^0.183.2"
+  },
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/daim1993/polydon.git"
   }
 }

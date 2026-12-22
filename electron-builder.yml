@@ -1,0 +1,55 @@
+appId: com.polydon.desktop
+productName: Polydon
+asar: true
+npmRebuild: false
+asarUnpack:
+  - node_modules/@img/**/*
+  - node_modules/sharp/**/*
+files:
+  - main.js
+  - paths.js
+  - preload.js
+  - connector.js
+  - catalog.json
+  - haven.js
+  - online.js
+  - engine.js
+  - store.js
+  - thumbs.js
+  - unreal.js
+  - updater.js
+  - featured.json
+  - ui/index.html
+  - ui/style.css
+  - ui/drag.png
+  - ui/bundle.js
+  - ui/draco/**/*
+extraResources:
+  - from: target/release/polydon.exe
+    to: bin/polydon-index.exe
+  - from: target/release/drop_target.exe
+    to: bin/drop_target.exe
+  - from: .
+    to: blender
+    filter: [polydon_blender.py, install_connector.py, export.py, polydon_unreal.py]
+  - from: Starter
+    to: Starter
+    filter: ["**/*.{png,jpg,gltf,bin,hdr}", "!**/*.pending/**/*"]
+win:
+  icon: build/icon.ico
+  target: nsis
+nsis:
+  artifactName: Polydon-Setup-${version}-x64.exe
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+# Installed apps read updates from here. The source repo can stay private.
+publish:
+  provider: github
+  owner: daim1993
+  repo: polydon-releases
+  releaseType: draft

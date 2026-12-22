@@ -6,6 +6,11 @@ import shutil
 import importlib
 import hashlib
 
+# Released connectors that may be replaced. Edited copies are left alone.
+KNOWN = {
+    "6cb54e00eae48e564fa5b583bcbefcafc4eaaf6c99d90e01dd869127f4c62526",
+    "c91b26b87713ba2167cd17d0ce810f17fe82dd52b1f9cd208c66416d2facc516",
+}
 if bpy.app.version < (4, 2, 0):
     raise RuntimeError("Blender 4.2 or newer is required")
 
@@ -17,13 +22,13 @@ prefs = bpy.context.preferences
 enabled = module in prefs.addons
 previous = dest.read_bytes() if dest.is_file() else None
 upgrade = previous is not None and previous != source.read_bytes()
-if upgrade and hashlib.sha256(previous).hexdigest() != "6cb54e00eae48e564fa5b583bcbefcafc4eaaf6c99d90e01dd869127f4c62526":
+if upgrade and hashlib.sha256(previous).hexdigest() not in KNOWN:
     raise RuntimeError("A different Polydon connector is already installed")
 
 if upgrade:
     if addon_utils.check(module)[1]:
         addon_utils.disable(module, default_set=False)
-    shutil.copy2(dest, dest.with_suffix(".py.v1.bak"))
+    shutil.copy2(dest, dest.with_suffix(".py.previous.bak"))
     staged = dest.with_suffix(".py.new")
     staged.write_bytes(source.read_bytes())
     staged.replace(dest)

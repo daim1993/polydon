@@ -1,0 +1,79 @@
+name: Build
+# Every push is tested. Only a version tag such as v2.1.0 is published.
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check the version and the release token
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME" || { echo "::error::The tag and package.json disagree"; exit 1; }
+          test -n "$GH_TOKEN" || { echo "::error::Add the RELEASES_TOKEN secret. See README."; exit 1; }
+          gh api repos/daim1993/polydon-releases --silent
+      - uses: actions/cache@v4
+        with:
+          path: Starter
+          key: starter-${{ hashFiles('starter.json') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci
+      - run: npm run starter
+      - run: cargo test --release --bin polydon
+      - run: node build.js
+      - run: node smoke.js
+      - run: node folders_test.js
+      - run: node update_test.js
+      - name: Build the installer
+        run: node installer-icon.js && npx electron-builder --win nsis --x64 --publish never
+      - name: Install it and test the installed copy
+        run: |
+          setup=$(ls dist/Polydon-Setup-*-x64.exe)
+          powershell -Command "Start-Process -Wait -FilePath '$setup' -ArgumentList '/S'"
+          app=$(find "$LOCALAPPDATA/Programs" -name Polydon.exe | head -1)
+          test -n "$app"
+          node installed_test.js "$app"
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        # Stays a draft until every file is there, so nobody downloads half a release.
+        run: |
+          cd dist
+          repo=daim1993/polydon-releases
+          test -f latest.yml
+          gh release create "$GITHUB_REF_NAME" --repo $repo --draft --title "Polydon ${GITHUB_REF_NAME#v}" --notes "Polydon ${GITHUB_REF_NAME#v} for Windows x64. Installed copies update by themselves."
+          gh release upload "$GITHUB_REF_NAME" --repo $repo Polydon-Setup-*-x64.exe Polydon-Setup-*-x64.exe.blockmap latest.yml
+          gh release edit "$GITHUB_REF_NAME" --repo $repo --draft=false --latest
+      - name: Keep pictures of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure
+          path: ${{ runner.temp }}/../**/polydon-failure.png
+          retention-days: 3
+          if-no-files-found: ignore

@@ -12,3 +12,8 @@ online.png
 .env.*
 *.log
 
+dist/
+build/icon.ico
+*.blend
+blender_assets.cats.txt
+*source backup.zip
