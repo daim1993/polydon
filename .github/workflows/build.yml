@@ -6,7 +6,7 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write # Adds the release to this repository.
 concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
@@ -23,14 +23,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Check the version and the release token
+      - name: Check the version
         if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME" || { echo "::error::The tag and package.json disagree"; exit 1; }
-          test -n "$GH_TOKEN" || { echo "::error::Add the RELEASES_TOKEN secret. See README."; exit 1; }
-          gh api repos/daim1993/polydon-releases --silent
       - uses: actions/cache@v4
         with:
           path: Starter
@@ -60,15 +56,25 @@ jobs:
       - name: Publish
         if: github.ref_type == 'tag'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        # Stays a draft until every file is there, so nobody downloads half a release.
+          OWN_TOKEN: ${{ github.token }}
+          PUBLIC_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        # A release stays a draft until every file is there, so nobody downloads half of one.
+        # Running this again for the same tag replaces the files.
         run: |
           cd dist
-          repo=daim1993/polydon-releases
           test -f latest.yml
-          gh release create "$GITHUB_REF_NAME" --repo $repo --draft --title "Polydon ${GITHUB_REF_NAME#v}" --notes "Polydon ${GITHUB_REF_NAME#v} for Windows x64. Installed copies update by themselves."
-          gh release upload "$GITHUB_REF_NAME" --repo $repo Polydon-Setup-*-x64.exe Polydon-Setup-*-x64.exe.blockmap latest.yml
-          gh release edit "$GITHUB_REF_NAME" --repo $repo --draft=false --latest
+          publish() {
+            export GH_TOKEN=$2
+            gh release view "$GITHUB_REF_NAME" --repo $1 >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --repo $1 --draft --title "Polydon ${GITHUB_REF_NAME#v}" --notes "Polydon ${GITHUB_REF_NAME#v} for Windows x64. Download and run Polydon-Setup-${GITHUB_REF_NAME#v}-x64.exe."
+            gh release upload "$GITHUB_REF_NAME" --repo $1 --clobber Polydon-Setup-*-x64.exe Polydon-Setup-*-x64.exe.blockmap latest.yml
+            gh release edit "$GITHUB_REF_NAME" --repo $1 --draft=false --latest
+          }
+          publish "$GITHUB_REPOSITORY" "$OWN_TOKEN"
+          if test -n "$PUBLIC_TOKEN"; then
+            publish daim1993/polydon-releases "$PUBLIC_TOKEN"
+          else
+            echo "::warning::Automatic updates did not go out, because RELEASES_TOKEN is missing. Add it as the README describes, then run this job again."
+          fi
       - name: Keep pictures of a failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -60,9 +60,9 @@ The bookmark in the search box saves a search to the sidebar. **Filters** offers
 
 ## Releasing an update
 
-Double-click **Release.cmd**, or run `npm version minor` and `git push --follow-tags`. The version tag starts `.github/workflows/build.yml`, which tests Polydon on Windows, builds the installer, installs it, tests that copy, and only then publishes it to [polydon-releases](https://github.com/daim1993/polydon-releases). Installed copies pick it up from there. A failed test publishes nothing.
+Double-click **Release.cmd**, or run `npm version minor` and `git push --follow-tags`. The version tag starts `.github/workflows/build.yml`, which tests Polydon on Windows, builds the installer, installs it, tests that copy, and only then adds it to this repository's Releases and to [polydon-releases](https://github.com/daim1993/polydon-releases). Installed copies update from polydon-releases. A failed test publishes nothing.
 
-One-time setup:
+One-time setup for automatic updates. Without it, releases only appear in this repository:
 
 1. Create a **public** repository named `polydon-releases` with a README.
 2. Create a [fine-grained access token](https://github.com/settings/personal-access-tokens/new) limited to `polydon-releases`, with **Contents: Read and write**.
