@@ -223,7 +223,9 @@ function card(i) {
     if (a.preview) picture(art, a.preview);
   } else {
     el.ondragstart = (e) => dragOut(e, i);
-    el.onpointerdown = (e) => e.shiftKey && e.button === 0 && shiftDrag(e, i);
+    el.onpointerdown = (e) => {
+      if (e.shiftKey && e.button === 0) shiftDrag(e, i);
+    };
     thumbnail(a, art);
     el.onpointerenter = () => {
       if (library.settings.live === false || !canRender(a, 40)) return;
