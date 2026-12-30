@@ -332,6 +332,7 @@ function shiftDrag(down, i) {
 }
 function dragOut(e, i) {
   e.preventDefault();
+  pressed = false; // Windows takes the mouse from here.
   if (!selection.has(i)) select(i);
   const items = [...selection].sort((a, b) => a - b).slice(0, 100).map(at).filter(Boolean);
   api.recent(at(i).key);
@@ -1164,6 +1165,13 @@ async function removeFolder(root) {
   if (!online()) await go(view.type === "root" ? { type: "all" } : view);
   else sidebar();
 }
+// Rebuilding the cards under a pressed mouse button would lose the drag that is about to start.
+let pressed = false;
+window.addEventListener("pointerdown", () => (pressed = true), true);
+for (const n of ["pointerup", "pointercancel", "blur"]) window.addEventListener(n, () => (pressed = false), true);
+async function released() {
+  for (let i = 0; pressed && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+}
 api.on(async (name, data) => {
   if (name === "notice") notify(data);
   if (name === "update") showUpdate(data);
@@ -1176,12 +1184,16 @@ api.on(async (name, data) => {
     colorsLeft = data.left;
     status();
     // Colours arrive while people browse, so refresh the filters once they are complete.
-    if (!data.left && !online() && !modal.open && !closeMenu) refresh();
+    if (!data.left) {
+      await released();
+      if (!online() && !modal.open && !closeMenu) refresh();
+    }
   }
   if (name === "changed") {
     scanState = "";
     environments = null;
     counts = { ...(await api.counts()), errors: data.errors };
+    await released();
     if (!online() && !modal.open) await refresh();
     else sidebar(), draw($("nav"));
   }
