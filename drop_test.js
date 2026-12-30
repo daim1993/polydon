@@ -106,6 +106,7 @@ const inbox = path.join(temp, "polydon-max-inbox-" + process.pid),
     let log = await drag("UnrealEditor.exe", title);
     assert.match(log, /enter/, "The drag must reach the window first");
     assert.doesNotMatch(log, /drop|mouseup/, "Unreal must not import loose files");
+    assert.match(log, /leave\s*$/, "The drag must be over");
     const [sent] = await until("Unreal import", async () => {
       const s = await app.evaluate(() => global.sent);
       return s.length && s;
@@ -116,6 +117,7 @@ const inbox = path.join(temp, "polydon-max-inbox-" + process.pid),
 
     log = await drag("3dsmax.exe", "Untitled - Autodesk 3ds Max 2026");
     assert.doesNotMatch(log, /drop|mouseup/);
+    assert.match(log, /leave\s*$/);
     const file = await until("3ds Max message", () => fs.readdirSync(inbox).find((f) => f.endsWith(".polydon")));
     const message = JSON.parse(fs.readFileSync(path.join(inbox, file)));
     assert(Math.abs(message.drop.x - 820) < 4 && Math.abs(message.drop.y - 520) < 4, JSON.stringify(message.drop));

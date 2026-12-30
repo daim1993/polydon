@@ -66,6 +66,8 @@ mod win {
     #[repr(C)]
     struct Input {
         kind: u32,
+        #[cfg(target_pointer_width = "64")]
+        pad: u32, // The mouse part starts on an 8 byte boundary.
         dx: i32,
         dy: i32,
         data: u32,
@@ -160,10 +162,14 @@ mod win {
         }
         CallNextHookEx(null_mut(), code, w, l)
     }
+    #[cfg(target_pointer_width = "64")]
+    const _: () = assert!(std::mem::size_of::<Input>() == 40);
     const MARK: usize = 0x504F4C59;
     unsafe fn mouse(flags: u32, dx: i32) {
-        let input = Input { kind: 0, dx, dy: 0, data: 0, flags, time: 0, extra: MARK };
-        SendInput(1, &input, std::mem::size_of::<Input>() as i32);
+        let input = Input { kind: 0, #[cfg(target_pointer_width = "64")] pad: 0, dx, dy: 0, data: 0, flags, time: 0, extra: MARK };
+        if SendInput(1, &input, std::mem::size_of::<Input>() as i32) != 1 {
+            eprintln!("Windows refused the mouse input")
+        }
     }
     unsafe fn pump(ms: u64) {
         let end = Instant::now() + Duration::from_millis(ms);
