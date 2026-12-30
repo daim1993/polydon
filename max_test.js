@@ -111,14 +111,19 @@ print("Connector script passed")
   const files = [];
   await open(async ({ p, count, tmp }) => {
     await p.waitForSelector("article");
-    const card = (name) => p.locator("article", { hasText: name });
-    await card("Metal Tool").click();
+    const pick = async (name) => {
+      await p.fill("#query", name);
+      await count(1);
+      await p.keyboard.press("Enter");
+      await p.locator("article", { hasText: name }).click();
+    };
+    await pick("Metal Tool");
     await p.keyboard.press("m");
     await p.waitForFunction(() => /connector|Open 3ds Max/.test(document.querySelector("output").textContent));
     fs.mkdirSync(inbox, { recursive: true });
     fs.writeFileSync(marker, JSON.stringify({ version: "2026", inbox }));
     for (const name of ["Metal Tool", "Mossy", "Venice"]) {
-      await card(name).click();
+      await pick(name);
       await p.keyboard.press("m");
       await p.waitForFunction(() => document.querySelector("output").textContent.includes("Sent 1 asset to 3ds Max 2026"));
       const f = fs.readdirSync(inbox).find((f) => f.endsWith(".polydon"));
