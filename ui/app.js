@@ -223,6 +223,7 @@ function card(i) {
     if (a.preview) picture(art, a.preview);
   } else {
     el.ondragstart = (e) => dragOut(e, i);
+    el.onpointerdown = (e) => e.shiftKey && e.button === 0 && shiftDrag(e, i);
     thumbnail(a, art);
     el.onpointerenter = () => {
       if (library.settings.live === false || !canRender(a, 40)) return;
@@ -318,6 +319,16 @@ function marks() {
     marks();
   };
   draw(bar);
+}
+// With Shift held, the browser selects text instead of starting a drag, so this starts it by hand.
+function shiftDrag(down, i) {
+  const stop = () => ["pointermove", "pointerup", "dragstart"].forEach((n) => window.removeEventListener(n, watch, true));
+  const watch = (e) => {
+    if (e.type === "pointermove" && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6) return;
+    stop();
+    if (e.type === "pointermove") dragOut(e, i);
+  };
+  ["pointermove", "pointerup", "dragstart"].forEach((n) => window.addEventListener(n, watch, true));
 }
 function dragOut(e, i) {
   e.preventDefault();
