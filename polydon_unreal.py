@@ -134,10 +134,72 @@ def build_material(asset, folder):
     return path
 
 
-def run(manifest):
+def view_point():
+    """Where the middle of the level view meets the scene, or a point in front of the camera."""
+    editor = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    location, rotation = editor.get_level_viewport_camera_info()[-2:]
+    forward = unreal.MathLibrary.get_forward_vector(rotation)
+    try:
+        hit = unreal.SystemLibrary.line_trace_single(
+            editor.get_editor_world(), location, location + forward * 100000.0,
+            unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, True,
+        )
+        if hit:
+            return hit.to_tuple()[5]  # The impact point.
+    except Exception as error:
+        unreal.log_warning("Polydon: " + str(error))
+    return location + forward * 400.0
+
+
+def place_asset(asset, paths, offset):
+    """Puts an imported asset in the open level. Returns how far along the next one should go."""
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    loaded = [x for x in (unreal.load_asset(p) for p in paths) if x]
+    if asset["kind"] == "HDRIs":
+        cube = next((x for x in loaded if isinstance(x, unreal.TextureCube)), None)
+        if not cube:
+            raise RuntimeError("only .hdr files can light the level")
+        sky = next((a for a in actors.get_all_level_actors() if isinstance(a, unreal.SkyLight)), None)
+        sky = sky or actors.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 300))
+        light = sky.get_component_by_class(unreal.SkyLightComponent)
+        light.modify()
+        light.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
+        light.set_editor_property("cubemap", cube)
+        light.recapture_sky()
+        return offset
+    if asset["kind"] == "Materials":
+        targets = [
+            c for a in actors.get_selected_level_actors() for c in a.get_components_by_class(unreal.MeshComponent)
+        ]
+        if not targets:
+            at = view_point() + unreal.Vector(offset, 0, 50)
+            ball = actors.spawn_actor_from_object(unreal.load_asset("/Engine/BasicShapes/Sphere"), at)
+            ball.set_actor_label(asset["name"])
+            targets = ball.get_components_by_class(unreal.MeshComponent)
+            offset += 130.0
+        for component in targets:
+            component.modify()
+            for slot in range(component.get_num_materials()):
+                component.set_material(slot, loaded[0])
+        return offset
+    meshes = [x for x in loaded if isinstance(x, unreal.StaticMesh)]
+    meshes = meshes or [x for x in loaded if isinstance(x, unreal.SkeletalMesh)]
+    if not meshes:
+        raise RuntimeError("imported, but it has no mesh to place")
+    boxes = [m.get_bounding_box() for m in meshes if isinstance(m, unreal.StaticMesh)]
+    floor = min([b.min.z for b in boxes] or [0.0])
+    at = view_point() + unreal.Vector(offset, 0, -floor)
+    placed = [actors.spawn_actor_from_object(m, at) for m in meshes]
+    for actor in placed:
+        actor.set_actor_label(asset["name"])
+    actors.set_selected_level_actors(placed)
+    return offset + 1.2 * (max(b.max.x for b in boxes) - min(b.min.x for b in boxes) if boxes else 200.0)
+
+
+def run(manifest, place=False):
     with open(manifest, encoding="utf8") as stream:
         assets = json.load(stream)["assets"]
-    done, failed, last = 0, [], None
+    done, failed, last, offset, placed = 0, [], None, 0.0, 0
     with unreal.ScopedSlowTask(len(assets), "Importing from Polydon") as progress:
         progress.make_dialog(True)
         for asset in assets:
@@ -149,6 +211,7 @@ def run(manifest):
             try:
                 if asset["kind"] == "Materials":
                     last = build_material(asset, folder)
+                    paths = [last]
                 else:
                     if first["ext"] not in SUPPORTED[asset["kind"]]:
                         raise RuntimeError(first["ext"].upper() + " is not supported by Unreal")
@@ -157,12 +220,19 @@ def run(manifest):
                         raise RuntimeError("Unreal could not import the file")
                     last = paths[0]
                 done += 1
+                if place:
+                    try:
+                        with unreal.ScopedEditorTransaction("Polydon: " + asset["name"]):
+                            offset = place_asset(asset, paths, offset)
+                        placed += 1
+                    except Exception as error:
+                        unreal.log_warning("Polydon: could not place " + asset["name"] + ": " + str(error))
             except Exception as error:
                 failed.append(asset["name"] + ": " + str(error))
                 unreal.log_warning("Polydon: " + failed[-1])
     if last:
         unreal.EditorAssetLibrary.sync_browser_to_objects([last])
-    print("POLYDON_RESULT " + json.dumps({"done": done, "failed": failed}))
+    print("POLYDON_RESULT " + json.dumps({"done": done, "failed": failed, "placed": placed}))
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:

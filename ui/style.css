@@ -1170,7 +1170,7 @@ form .primary, dialog > .primary {
   grid-template-columns: 1fr 1fr;
   gap: 7px;
 }
-.actions div button, #source, #get {
+.actions div button, .actions #like, #source, #get {
   background: #282931;
 }
 .info #source, .info #get {

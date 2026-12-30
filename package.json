@@ -1,12 +1,12 @@
 {
   "name": "polydon",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Polydon desktop browser for 3D models, materials and HDRIs",
   "main": "main.js",
   "scripts": {
     "start": "node build.js && electron .",
     "starter": "node haven.js --starter",
-    "test": "cargo test --release --bin polydon && node build.js && node smoke.js && node folders_test.js && node unreal_test.js && node update_test.js",
+    "test": "cargo test --release  && node build.js && node smoke.js && node folders_test.js && node unreal_test.js && node update_test.js && node max_test.js && node drop_test.js",
     "test:scale": "node scale_test.js",
     "test:blender": "node inspect.js && node check-blender.js",
     "test:connector": "node connector_test.js",

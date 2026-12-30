@@ -20,6 +20,7 @@ const Engine = require("./engine");
 const { Store, read, write } = require("./store");
 const { Thumbs, look } = require("./thumbs");
 const unreal = require("./unreal");
+const max = require("./max");
 const Updates = require("./updater");
 const testing = process.env.POLYDON_TEST;
 app.setAppUserModelId("com.polydon.desktop");
@@ -27,7 +28,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: "polydon", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 const updates = new Updates(app.getVersion(), (info) => emit("update", info));
-let win, engine, store, thumbs, roots, downloads, state, temp;
+let win, engine, store, thumbs, roots, downloads, state, temp, base;
 // Assets already sent to the window. Drags need them without waiting.
 const known = new Map();
 
@@ -319,13 +320,18 @@ ipcMain.on("drag", (e, requests, bridge) => {
     const list = items.map((i) => portable(i.a));
     files = [manifest(list.length === 1 ? list[0] : { assets: list }, ".polydon")];
   }
-  if (bridge && !connected) {
+  if (bridge) {
+    // Unreal and 3ds Max never see the dragged files. The window sends the assets over the live link.
     connector
       .dropTarget()
-      .then(setupConnector)
+      .then((drop) => {
+        if (drop?.app === "blender" && !connected) return setupConnector(drop.exe);
+        if (drop?.app === "unreal" || drop?.app === "max")
+          emit("dropped", { ...drop, keys: items.map((i) => i.a.key) });
+      })
       .catch((err) => {
         console.error(err);
-        emit("notice", "Couldn’t detect Blender. Use Install connector in Preferences.");
+        emit("notice", "Couldn’t follow the drop. Use the Send buttons instead.");
       });
   }
   e.sender.startDrag({
@@ -377,7 +383,7 @@ handle("blender", async (keys, opt) => {
   }
 });
 const unrealScript = path.join(paths.scripts, "polydon_unreal.py");
-handle("sendUnreal", async (keys, opt) => {
+handle("sendUnreal", async (keys, opt, drop) => {
   const assets = (await resolve(keys)).map((a) => portable(a, options(opt)));
   if (!assets.length) throw Error("Nothing to send");
   const file = manifest({ assets });
@@ -385,7 +391,7 @@ handle("sendUnreal", async (keys, opt) => {
   let r = null,
     problem;
   try {
-    r = await unreal.execute(unreal.script(unrealScript, file));
+    r = await unreal.execute(unreal.script(unrealScript, file, !!drop), drop?.title);
   } catch (e) {
     problem = e.message;
   }
@@ -399,6 +405,29 @@ handle("sendUnreal", async (keys, opt) => {
   }
   return { found: true, project: r.project, version: r.version, ...JSON.parse(line[1]) };
 });
+
+// Which of these assets the window has to convert before Max can read them.
+handle("maxNeeds", async (keys) => (await resolve(keys)).filter(max.converted).map((a) => a.key));
+handle("sendMax", async (keys, opt, parts, drop) => {
+  if (!connector.ready(temp, "max"))
+    return { sent: 0, installed: max.installed(), running: connector.running("max") };
+  const textures = new max.Textures(path.join(base, "max-textures"));
+  const assets = [],
+    failed = [];
+  for (const a of await resolve(keys))
+    try {
+      const plain = portable(a, options(opt));
+      assets.push(await max.prepare(plain, parts[a.key], textures, temp));
+    } catch (e) {
+      failed.push(a.name + ": " + e.message);
+    }
+  if (!assets.length) throw Error(failed[0] || "Nothing to send");
+  const point = Number.isFinite(drop?.x) && Number.isFinite(drop?.y) ? { x: drop.x, y: drop.y } : undefined;
+  const version = connector.deliver(temp, { assets, drop: point }, "max");
+  if (!version) throw Error("3ds Max was closed");
+  return { sent: assets.length, version, failed };
+});
+handle("installMax", () => max.install());
 
 async function thumbnail(request) {
   const url = new URL(request.url);
@@ -432,7 +461,7 @@ else {
     win?.focus();
   });
   app.whenReady().then(() => {
-    const base = testing || app.getPath("userData");
+    base = testing || app.getPath("userData");
     fs.mkdirSync(base, { recursive: true });
     temp = app.getPath("temp");
     state = path.join(base, "folders.json");
@@ -454,6 +483,11 @@ else {
     engine.on("progress", (p) => emit("progress", p));
     engine.on("restarted", async () => emit("changed", await scan()));
     engine.on("failed", () => emit("notice", "The index keeps stopping. Restart Polydon."));
+    try {
+      max.refresh();
+    } catch (e) {
+      console.error(e.message);
+    }
     protocol.handle("polydon", thumbnail);
     win = new BrowserWindow({
       width: 1440,

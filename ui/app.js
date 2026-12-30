@@ -1,6 +1,6 @@
 import { draw, icon, esc, btn } from "./icons";
 import { Grid } from "./grid";
-import { canRender, createViewer, hover, renderThumbnail, shapes } from "./viewer";
+import { canRender, convert, createViewer, hover, renderThumbnail, shapes } from "./viewer";
 const $ = (s, root = document) => root.querySelector(s),
   $$ = (s, root = document) => [...root.querySelectorAll(s)],
   api = window.api,
@@ -305,12 +305,13 @@ function marks() {
     n = online() ? 0 : selection.size;
   bar.hidden = n < 2;
   if (n < 2) return;
-  bar.innerHTML = `<b>${number(n)} selected</b><span class="line"></span>${btn("barFav", "heart", "Favorite")}${btn("barTag", "tag", "Tag")}${btn("barAdd", "library", "Collect")}<span class="line"></span>${btn("barBlend", "send", "Blender")}${btn("barUnreal", "send", "Unreal")}${btn("barLib", "package-open", "Export .blend")}<span class="line"></span>${btn("barClear", "x", "", "Clear selection")}`;
+  bar.innerHTML = `<b>${number(n)} selected</b><span class="line"></span>${btn("barFav", "heart", "Favorite")}${btn("barTag", "tag", "Tag")}${btn("barAdd", "library", "Collect")}<span class="line"></span>${btn("barBlend", "send", "Blender")}${btn("barUnreal", "send", "Unreal")}${btn("barMax", "send", "3ds Max")}${btn("barLib", "package-open", "Export .blend")}<span class="line"></span>${btn("barClear", "x", "", "Clear selection")}`;
   $("#barFav").onclick = () => favorite(chosen(), true);
   $("#barTag").onclick = () => tagDialog();
   $("#barAdd").onclick = (e) => collectMenu(e.currentTarget.getBoundingClientRect());
   $("#barBlend").onclick = () => sendBlender();
   $("#barUnreal").onclick = () => sendUnreal();
+  $("#barMax").onclick = () => sendMax();
   $("#barLib").onclick = () => exportBlend();
   $("#barClear").onclick = () => {
     selection.clear();
@@ -512,6 +513,7 @@ function assetMenu(x, y) {
       null,
       { icon: "send", label: "Send to Blender", key: "B", run: () => sendBlender() },
       { icon: "send", label: "Send to Unreal", key: "U", run: () => sendUnreal() },
+      { icon: "send", label: "Send to 3ds Max", key: "M", run: () => sendMax() },
       { icon: "package-open", label: one ? "Export as .blend…" : "Export as Blender library…", run: () => exportBlend() },
       null,
       one && { icon: "sparkles", label: "Find similar", key: "S", run: () => similar(a) },
@@ -734,18 +736,38 @@ async function exportBlend(keys, options) {
     notify(reason(e) === "Blender was not found" ? "Blender was not found under Program Files / Blender Foundation." : "Export failed. Check the source files and your Blender version.");
   }
 }
-async function sendUnreal(keys, options) {
+async function sendUnreal(keys, options, drop) {
   keys = await batch(keys);
   notify("Looking for Unreal…");
-  const r = await api.sendUnreal(keys, options);
+  const r = await api.sendUnreal(keys, options, drop);
   if (r.found)
-    return notify(r.failed.length ? `Imported ${r.done} into ${r.project}. Skipped ${r.failed[0]}` : `Imported ${plural(r.done, "asset")} into ${r.project} under Content / Polydon`);
+    return notify(r.failed.length ? `Imported ${r.done} into ${r.project}. Skipped ${r.failed[0]}` : `Imported ${plural(r.done, "asset")} into ${r.project} under Content / Polydon${r.placed ? ", and placed in the level" : ""}`);
   open(`${heading("Connect Unreal")}<p>${r.problem ? esc(r.problem) + "." : "No open Unreal project answered."} Set this up once per project:</p>
     <ol><li>Edit → Plugins: turn on <b>Python Editor Script Plugin</b> and restart Unreal.</li><li>Edit → Project Settings → Python: turn on <b>Enable Remote Execution</b>.</li><li>Keep the project open and send again.</li></ol>
     ${btn("again", "send", "Try again")}<p>Or paste this into Unreal’s Output Log, with the box set to Cmd:</p>${btn("copyCommand", "copy", "Copy import command")}`);
   $("#again").className = "primary";
-  $("#again").onclick = () => (modal.close(), sendUnreal(keys, options));
+  $("#again").onclick = () => (modal.close(), sendUnreal(keys, options, drop));
   $("#copyCommand").onclick = async () => (await api.copy(r.command), notify("Copied"));
+}
+
+async function sendMax(keys, options, drop) {
+  keys = await batch(keys);
+  notify("Preparing for 3ds Max…");
+  const parts = {};
+  for (const a of await api.resolve(await api.maxNeeds(keys)))
+    try {
+      parts[a.key] = await convert(a);
+    } catch (e) {
+      console.warn("Could not convert", a.name, e.message);
+    }
+  const r = await api.sendMax(keys, options, parts, drop);
+  if (r.sent) return notify(r.failed.length ? `Sent ${r.sent} to 3ds Max. Skipped ${r.failed[0]}` : `Sent ${plural(r.sent, "asset")} to 3ds Max ${r.version}`);
+  if (r.installed) return notify(r.running ? "Restart 3ds Max once so the connector can start." : "Open 3ds Max first.");
+  notify("3ds Max needs the Polydon connector.", "Install", installMax);
+}
+async function installMax() {
+  const versions = await api.installMax();
+  notify(versions.length ? `Connector installed for 3ds Max ${versions.join(", ")}. Restart 3ds Max once.` : "No 3ds Max 2022 or newer found. Start 3ds Max once, then try again.");
 }
 
 // ---------------------------------------------------------------- viewer
@@ -937,12 +959,13 @@ const infoPanel = (a) => `
   <div class="title">Files (${a.files.length})</div>
   <div class="files">${a.files.map((f) => `<div class="entry">${icon("grip-vertical")}<span draggable="true" title="${esc(f.path)}">${esc(leaf(f.path))}<br><small>${esc(f.role)} · ${bytes(f.size)}</small></span><button title="Reveal in Explorer">${icon("folder-open")}</button></div>`).join("")}</div>
   <div class="push"></div>
-  <div class="actions">${btn("toBlender", "send", "Send to Blender")}<div>${btn("toUnreal", "send", "Unreal")}${btn("export", "package-open", ".blend")}</div><div>${btn("like", "heart", a.favorite ? "Favorited" : "Favorite")}${btn("alike", "sparkles", "Find similar")}</div></div>`;
+  <div class="actions">${btn("toBlender", "send", "Send to Blender")}<div>${btn("toUnreal", "send", "Unreal")}${btn("toMax", "send", "3ds Max")}</div><div>${btn("export", "package-open", ".blend")}${btn("alike", "sparkles", "Find similar")}</div>${btn("like", "heart", a.favorite ? "Favorited" : "Favorite")}</div>`;
 function wireInfo(a, i) {
   const opts = () => ({ tile: viewing?.opt.tile, rotation: viewing?.opt.angle });
   $("#toBlender").className = "primary";
   $("#toBlender").onclick = () => sendBlender([a.key], opts());
   $("#toUnreal").onclick = () => sendUnreal([a.key], opts());
+  $("#toMax").onclick = () => sendMax([a.key], opts());
   $("#export").onclick = () => exportBlend([a.key], opts());
   $("#alike").onclick = () => similar(a);
   $("#like").classList.toggle("on", a.favorite);
@@ -1133,6 +1156,7 @@ async function removeFolder(root) {
 api.on(async (name, data) => {
   if (name === "notice") notify(data);
   if (name === "update") showUpdate(data);
+  if (name === "dropped") await (data.app === "max" ? sendMax : sendUnreal)(data.keys, {}, { title: data.title, x: data.x, y: data.y });
   if (name === "progress") {
     scanState = "Scanning · " + number(data.count) + " found";
     status();
@@ -1211,7 +1235,7 @@ grid.configure(Number(scale.value), 66);
 $("#help").onclick = () => {
   const table = (rows) => rows.map(([k, v]) => `<div class="keys"><span>${k.split(" ").map((x) => `<kbd>${esc(x)}</kbd>`).join("")}</span>${esc(v)}</div>`).join("");
   open(
-    `${heading("Shortcuts and search")}<div class="two"><div><h3>Library</h3>${table([["Ctrl F", "Search"], ["Space", "Open or close preview"], ["← ↑ → ↓", "Move"], ["Ctrl A", "Select all"], ["F", "Favorite"], ["T", "Tag"], ["C", "Add to collection"], ["S", "Find similar"], ["B", "Send to Blender"], ["U", "Send to Unreal"]])}
+    `${heading("Shortcuts and search")}<div class="two"><div><h3>Library</h3>${table([["Ctrl F", "Search"], ["Space", "Open or close preview"], ["← ↑ → ↓", "Move"], ["Ctrl A", "Select all"], ["F", "Favorite"], ["T", "Tag"], ["C", "Add to collection"], ["S", "Find similar"], ["B", "Send to Blender"], ["U", "Send to Unreal"], ["M", "Send to 3ds Max"]])}
     <h3>In the viewer</h3>${table([["1 – 5", "Final, clay, color, normals, UV"], ["W", "Wireframe"], ["R", "Turntable"], ["H", "Reset view"]])}</div>
     <div><h3>Search</h3>${[["oak chair", "Both words"], ["-metal", "Leave out a word"], ["tag:wood", "By tag"], ["color:brown", "By main color"], ["ext:fbx", "By format"], ["kind:material", "By type"], ["res:>=4k", "4K textures and up"], ["size:>50mb", "Large assets"], ["in:kitchen", "By folder name"], ["is:favorite", "Your favorites"]].map(([k, v]) => `<div class="keys"><button class="example" data-q="${esc(k)}">${esc(k)}</button>${v}</div>`).join("")}<p>Combine them freely. Small typos are fine. Save a search with the bookmark in the search box.</p></div></div>`,
   );
@@ -1231,12 +1255,13 @@ $("#settings").onclick = () => {
     `${heading("Preferences")}<h3>Folders</h3><p>Removing a folder from the library leaves its files on disk.</p>${roots.map((r) => `<div class="entry"><span title="${esc(r)}">${esc(r)}</span><button title="Remove folder">${icon("trash-2")}</button></div>`).join("")}
     <h3>Library</h3>${check("watchSet", "Watch folders", "Rescan when files change on disk.", library.settings.watch)}${check("analyseSet", "Read colors from previews", "Needed for color filters and Find similar.", library.settings.analyse)}${check("liveSet", "Live 3D on hover", "Spin assets inside their cards.", library.settings.live !== false)}${btn("clear", "clock-3", "Clear recent history")}
     <h3>Updates</h3>${check("updateSet", "Update automatically", "Download new versions and install them when Polydon closes.", library.settings.update)}<div class="setting"><span><b>Polydon ${esc(update.current || "")}</b><small id="updateText"></small></span><button id="updateNow"></button></div>
-    <h3>Blender</h3><p>The connector receives assets from Send to Blender and from cards you drop into the 3D viewport. Restart Blender once after installing.</p>${check("bridge", "Automatic Blender connector", "Install it on the first drop. Hold Shift to drag original files.", localStorage.bridge !== "no")}<div class="pair">${btn("installConnector", "download", "Install connector now")}${btn("addon", "folder-open", "Show add-on file")}</div>`,
+    <h3>Blender, Unreal and 3ds Max</h3><p>Drag a card into any of them. Models land in the scene, and materials go onto an object. Hold Shift to drag the original files instead.</p>${check("bridge", "Live drag and drop", "Sets up Blender on the first drop.", localStorage.bridge !== "no")}<p>Restart Blender or 3ds Max once after installing its connector. Unreal needs no install, only two settings that Polydon shows on the first drop.</p><div class="pair">${btn("installConnector", "download", "Blender connector")}${btn("installMax", "download", "3ds Max connector")}${btn("addon", "folder-open", "", "Show connector files")}</div>`,
   );
   showUpdate(update);
   $("#updateNow").onclick = () => api.update(update.status === "ready" ? "install" : "check");
   $("#addon").onclick = () => api.addon();
   $("#installConnector").onclick = () => api.installConnector();
+  $("#installMax").onclick = installMax;
   $("#bridge").onchange = (e) => (localStorage.bridge = e.target.checked ? "yes" : "no");
   for (const [id, name] of [["watchSet", "watch"], ["analyseSet", "analyse"], ["liveSet", "live"], ["updateSet", "update"]]) $("#" + id).onchange = async (e) => (library = await api.setting(name, e.target.checked));
   $$(".entry button", modal).forEach((b, i) => {
@@ -1292,7 +1317,7 @@ window.addEventListener("keydown", (e) => {
     if (e.key === "ArrowLeft") return press("#prev");
     if (online()) return;
     if (/^[1-5]$/.test(e.key)) return $$("[data-look]")[e.key - 1]?.click();
-    const map = { w: "#wire", r: "#spin", h: "#home", b: "#toBlender", u: "#toUnreal", s: "#alike", f: "#like" };
+    const map = { w: "#wire", r: "#spin", h: "#home", b: "#toBlender", u: "#toUnreal", m: "#toMax", s: "#alike", f: "#like" };
     if (map[e.key]) press(map[e.key]);
     return;
   }
@@ -1320,6 +1345,7 @@ window.addEventListener("keydown", (e) => {
     c: () => collectMenu((grid.cards.get(focus) || scroller).getBoundingClientRect()),
     b: () => sendBlender(),
     u: () => sendUnreal(),
+    m: () => sendMax(),
     s: () => at(focus) && similar(at(focus)),
   }[e.key];
   if (run) {

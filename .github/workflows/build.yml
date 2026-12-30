@@ -39,11 +39,14 @@ jobs:
           key: cargo-${{ hashFiles('Cargo.lock') }}
       - run: npm ci
       - run: npm run starter
-      - run: cargo test --release --bin polydon
+      - run: cargo test --release
       - run: node build.js
       - run: node smoke.js
       - run: node folders_test.js
       - run: node update_test.js
+      - run: node max_test.js
+      - run: node unreal_test.js
+      - run: node drop_test.js
       - name: Build the installer
         run: node installer-icon.js && npx electron-builder --win nsis --x64 --publish never
       - name: Install it and test the installed copy

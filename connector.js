@@ -14,12 +14,14 @@ function installedBlenders() {
     .filter((f) => fs.existsSync(f));
 }
 
-// Open Blender windows with the connector, newest first. Version 1 connectors have no inbox.
-function open(temp) {
+// Open windows with the connector, newest first. Version 1 Blender connectors have no inbox.
+const names = { blender: "polydon", max: "polydon-max" };
+function open(temp, app = "blender") {
+  const ready = new RegExp(`^${names[app]}-ready-(\\d+)$`);
   return fs
     .readdirSync(temp)
     .flatMap((name) => {
-      const match = /^polydon-ready-(\d+)$/.exec(name);
+      const match = ready.exec(name);
       if (!match) return [];
       try {
         process.kill(Number(match[1]), 0);
@@ -28,9 +30,9 @@ function open(temp) {
         try {
           info = JSON.parse(fs.readFileSync(file, "utf8"));
         } catch {}
-        const inbox = path.join(temp, "polydon-inbox-" + match[1]);
+        const inbox = path.join(temp, `${names[app]}-inbox-${match[1]}`);
         return [{
-          version: info.blender,
+          version: info.blender || info.version,
           inbox: info.inbox && fs.existsSync(inbox) ? inbox : null,
           since: fs.statSync(file).mtimeMs,
         }];
@@ -40,15 +42,15 @@ function open(temp) {
     })
     .sort((a, b) => b.since - a.since);
 }
-const ready = (temp) => open(temp).length > 0;
+const ready = (temp, app) => open(temp, app).length > 0;
 
-function deliver(temp, manifest) {
-  const target = open(temp).find((b) => b.inbox);
+function deliver(temp, manifest, app) {
+  const target = open(temp, app).find((b) => b.inbox);
   if (!target) return null;
   const file = path.join(target.inbox, require("crypto").randomUUID());
   fs.writeFileSync(file + ".tmp", JSON.stringify(manifest));
   fs.renameSync(file + ".tmp", file + ".polydon");
-  return target.version || "Blender";
+  return target.version || "open";
 }
 
 async function install(exe, env = process.env) {
@@ -75,21 +77,31 @@ async function install(exe, env = process.env) {
     throw Error("Connector registration failed.");
 }
 
-async function dropTarget() {
-  const { stdout } = await run(
-    paths.dropTarget,
-    [],
-    { windowsHide: true },
-  );
-  return stdout.trim();
+// Follows the current drag. Resolves with the 3D program it ended on, or null.
+let watching;
+function dropTarget(caught = ["unreal", "max"]) {
+  watching?.kill();
+  return new Promise((resolve, reject) => {
+    const child = (watching = execFile(
+      paths.dropTarget,
+      ["--watch", caught.join(",")],
+      { windowsHide: true, encoding: "utf8" },
+      (error, stdout) => {
+        if (child !== watching) return resolve(null);
+        if (error) return reject(error);
+        const [app, exe, title, x, y] = stdout.trim().split("\t");
+        resolve(app ? { app, exe, title, x: Number(x), y: Number(y) } : null);
+      },
+    ));
+  });
 }
 
-function running() {
+function running(app = "blender") {
   try {
-    return Boolean(require("child_process").execFileSync(
-      paths.dropTarget, ["--running"],
-      { windowsHide: true, encoding: "utf8", timeout: 2000 }
-    ).trim());
+    return require("child_process")
+      .execFileSync(paths.dropTarget, ["--running"], { windowsHide: true, encoding: "utf8", timeout: 2000 })
+      .split("\n")
+      .some((line) => line.startsWith(app + "\t"));
   } catch {
     return false;
   }

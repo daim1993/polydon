@@ -1,6 +1,6 @@
 # Polydon
 
-A Windows desktop asset browser built with Rust, Electron and Three.js, with live links to Blender and Unreal.
+A Windows desktop asset browser built with Rust, Electron and Three.js, with live links to Blender, Unreal and 3ds Max.
 
 ## Install on Windows x64
 
@@ -50,7 +50,15 @@ The bookmark in the search box saves a search to the sidebar. **Filters** offers
 - **Export .blend** writes a packed file. Several assets become a Blender asset library with catalogs, tags and previews. Save it in a folder listed under Blender's File Paths → Asset Libraries.
 - Packed occlusion/roughness/metallic maps, gloss maps and DirectX normals are wired automatically. Occlusion and displacement maps are not connected.
 
-**Unreal.** **Send to Unreal** (U) imports into the open project under Content/Polydon and builds a material from each texture set. Once per project, turn on the Python Editor Script Plugin, then Edit → Project Settings → Python → Enable Remote Execution. Unreal must run on the same computer. STL and PLY files are not supported by Unreal.
+**Unreal.** Drop a card on the Unreal Editor, or press U to import without placing. Assets go to Content/Polydon with a material built from each texture set. A dropped model stands where the middle of the level view meets the scene, a material goes onto the selected actors (or a new sphere) and an HDRI lights the level's Sky Light. Ctrl+Z in Unreal removes what was placed. Once per project, turn on the Python Editor Script Plugin, then Edit → Project Settings → Python → Enable Remote Execution. Unreal must run on the same computer. STL and PLY files are not supported by Unreal.
+
+**3ds Max.** Install the connector from Preferences and restart 3ds Max once. It needs 3ds Max 2022 or newer that has been started before.
+
+- Drop a model where it should stand, or a material on the object that should get it. An HDRI becomes the environment map. **M** sends the selection to the open 3ds Max.
+- Max can't open glTF, so Polydon converts those models to FBX and rebuilds their materials as Physical Materials. Animation is not converted. FBX, OBJ and STL files are imported as they are.
+- Textures that had to be split or extracted are kept in `%APPDATA%/polydon/max-textures`. Keep that folder while scenes use them.
+
+Hold Shift while dragging to drop the original files into any program.
 
 **Online.**
 
@@ -74,10 +82,10 @@ To build the offline installer on Windows x64, run `npm ci`, `npm run starter` a
 
 Install Node.js, Rust with Cargo and Windows curl. Run `npm install`, then `npm start`. The build script checks the user Cargo bin directory automatically. Rebuild after editing Rust or renderer sources. Close Polydon before rebuilding on Windows.
 
-- `npm test` runs the Rust tests, the interface tests with isolated profiles, and the Unreal connection against a simulated editor. The Unreal test needs Python.
+- `npm test` runs the Rust tests, the interface tests with isolated profiles, and the Unreal, 3ds Max and drag and drop links against stand-ins for those programs. These need Python, and the drag test moves the mouse.
 - `npm run test:scale` builds a pretend library of 100,000 assets in the temporary folder and measures it.
 - `npm run test:blender` checks the connector, material setup and exports in your newest Blender.
 
 Rust handles scanning, the saved index, search, duplicates and similarity. Electron's main process handles files, thumbnails, downloads, native drags, Blender and Unreal. The sandboxed renderer uses Three.js and keeps only the visible cards in the page.
 
-Your data is in `%APPDATA%/polydon`: `library.json` holds favorites, tags, collections and saved searches, and is the file to back up. `index.json`, `looks.json` and `thumbnails` are caches and can be deleted.
+Your data is in `%APPDATA%/polydon`: `library.json` holds favorites, tags, collections and saved searches, and is the file to back up. `max-textures` holds images that 3ds Max scenes may use. `index.json`, `looks.json` and `thumbnails` are caches and can be deleted.

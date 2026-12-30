@@ -43,10 +43,14 @@ async function session(run, wait = 2500) {
 const describe = (n) => ({ project: n.project_name || "Unreal project", version: n.engine_version || "" });
 const find = (wait) => session(async ({ nodes }) => [...nodes.values()].map(describe), wait);
 
-function execute(code, timeout = 600000) {
+// With several projects open, `title` picks the one whose window it is.
+function execute(code, title = "", timeout = 600000) {
   return session(async ({ id, nodes, cast }) => {
-    const [node] = nodes.keys();
-    if (!node) return null;
+    if (!nodes.size) return null;
+    if (title) await new Promise((r) => setTimeout(r, 250)); // Let the other projects answer too.
+    const named = [...nodes].filter(([, n]) => n.project_name && title.includes(n.project_name));
+    named.sort((a, b) => b[1].project_name.length - a[1].project_name.length);
+    const node = named[0]?.[0] || nodes.keys().next().value;
     let peer;
     const server = net.createServer();
     try {
@@ -89,6 +93,6 @@ function execute(code, timeout = 600000) {
 }
 // JSON strings are valid Python strings once non-ASCII is escaped.
 const py = (s) => JSON.stringify(s).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
-const script = (file, manifest) =>
-  `import runpy\nrunpy.run_path(${py(file)})["run"](${py(manifest)})`;
+const script = (file, manifest, place = false) =>
+  `import runpy\nrunpy.run_path(${py(file)})["run"](${py(manifest)}, ${place ? "True" : "False"})`;
 module.exports = { find, execute, script };

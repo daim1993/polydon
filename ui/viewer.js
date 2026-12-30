@@ -1,6 +1,6 @@
-import { T, load, release, studio, shapes, environment, canRender, maps } from "./scene";
+import { T, load, release, studio, shapes, environment, canRender, maps, convert } from "./scene";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-export { canRender, shapes };
+export { canRender, shapes, convert };
 
 function makeRenderer(extra) {
   const r = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance", ...extra });

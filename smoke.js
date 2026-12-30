@@ -9,7 +9,6 @@ open(async ({ app, p, tmp, count }) => {
   await count(expected);
   await p.waitForFunction(() => [...document.querySelectorAll("article")].slice(0, 10).every((el) => el.querySelector("img.ready")));
   await p.screenshot({ path: "screen.png", animations: "disabled" });
-  await p.locator("strong svg").screenshot({ path: "ui/drag.png" });
 
   // Drag and drop, with the real drag replaced by a recorder.
   await app.evaluate(({ BrowserWindow, dialog }) => {
@@ -27,7 +26,7 @@ open(async ({ app, p, tmp, count }) => {
   const set = (k, v) => app.evaluate((_, [k, v]) => void (global.t[k] = v), [k, v]);
   const chair = card("Mid Century");
   await chair.dispatchEvent("dragstart");
-  await set("target", "blender.exe");
+  await set("target", { app: "blender", exe: "blender.exe" });
   await chair.dispatchEvent("dragstart");
   await p.waitForFunction(() => document.querySelector("output").textContent.includes("Installing"));
   await set("active", true);

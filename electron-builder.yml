@@ -17,6 +17,7 @@ files:
   - store.js
   - thumbs.js
   - unreal.js
+  - max.js
   - updater.js
   - featured.json
   - ui/index.html
@@ -31,7 +32,7 @@ extraResources:
     to: bin/drop_target.exe
   - from: .
     to: blender
-    filter: [polydon_blender.py, install_connector.py, export.py, polydon_unreal.py]
+    filter: [polydon_blender.py, install_connector.py, export.py, polydon_unreal.py, polydon_max.py]
   - from: Starter
     to: Starter
     filter: ["**/*.{png,jpg,gltf,bin,hdr}", "!**/*.pending/**/*"]

@@ -57,6 +57,24 @@ tools = MagicMock(); tools.import_asset_tasks = run
 module.AssetToolsHelpers.get_asset_tools.return_value = tools
 loaded = {}
 module.load_asset = lambda p: loaded.setdefault(p, Thing(name=p))
+class Vec:
+    def __init__(s, x=0, y=0, z=0): s.x, s.y, s.z = x, y, z
+    def __add__(s, o): return Vec(s.x+o.x, s.y+o.y, s.z+o.z)
+    def __mul__(s, k): return Vec(s.x*k, s.y*k, s.z*k)
+module.Vector = Vec
+class StaticMesh(Thing):
+    def get_bounding_box(self): return MagicMock(min=Vec(-10, 0, -5), max=Vec(10, 0, 5))
+class TextureCube(Thing): pass
+class Skel: pass
+class Light: pass
+module.StaticMesh, module.TextureCube, module.SkeletalMesh, module.SkyLight = StaticMesh, TextureCube, Skel, Light
+module.load_asset = lambda p: loaded.setdefault(p, (StaticMesh if p.endswith("chair") else Thing)(name=p))
+editor = MagicMock(); editor.get_level_viewport_camera_info.return_value = (Vec(0, 0, 100), None)
+actors = MagicMock(); actors.get_selected_level_actors.return_value = []
+actors.spawn_actor_from_object = lambda a, at: (print("SPAWN", at.x, at.y, at.z), MagicMock())[1]
+module.get_editor_subsystem = lambda c: editor if c is module.UnrealEditorSubsystem else actors
+module.MathLibrary.get_forward_vector.return_value = Vec(1, 0, 0)
+module.SystemLibrary.line_trace_single.return_value.to_tuple.return_value = (True, False, 0, 0, Vec(), Vec(300, 20, 10))
 module.EditorAssetLibrary.does_asset_exist.return_value = False
 edit = module.MaterialEditingLibrary
 module.MaterialProperty = type("P", (), {n: n for n in "MP_BASE_COLOR MP_NORMAL MP_ROUGHNESS MP_METALLIC MP_AMBIENT_OCCLUSION MP_EMISSIVE_COLOR MP_OPACITY_MASK".split()})
@@ -87,11 +105,15 @@ const file = (role, name) => ({ role, path: "/x/" + name, ext: name.split(".").p
       ],
     }),
   );
-  const r = await unreal.execute(unreal.script(path.resolve("polydon_unreal.py"), manifest));
+  const r = await unreal.execute(unreal.script(path.resolve("polydon_unreal.py"), manifest, true), "Level - Café - Unreal Editor");
   assert(r.success, r.output);
   const result = JSON.parse(/^POLYDON_RESULT (.+)$/m.exec(r.output)[1]);
   assert.equal(result.done, 2, r.output);
   assert.equal(result.failed.length, 2);
+  assert.equal(result.placed, 2, r.output);
+  // The chair stands on the point that the view is looking at, next to the material's sphere.
+  assert.match(r.output, /SPAWN 300\.0 20 60/);
+  assert.match(r.output, /SPAWN 430\.0 20 15/);
   const wires = [...r.output.matchAll(/^WIRE (\S+) (\S+)$/gm)].map((m) => m[1] + ":" + m[2]).sort();
   assert.deepEqual(wires, ["MP_AMBIENT_OCCLUSION:R", "MP_BASE_COLOR:RGB", "MP_METALLIC:B", "MP_NORMAL:RGB", "MP_ROUGHNESS:R"]);
   assert.match(r.output, /oak_nor_gl": true/, "OpenGL normals must be flipped");

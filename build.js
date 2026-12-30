@@ -29,7 +29,7 @@ if (engine || target) {
   const now = new Date();
   for (const f of [paths.indexer, paths.dropTarget]) if (fs.existsSync(f)) fs.utimesSync(f, now, now);
 }
-const ui = ["app.js", "grid.js", "icons.js", "scene.js", "viewer.js"].map((f) => path.join("ui", f));
+const ui = ["app.js", "grid.js", "icons.js", "fbx.js", "scene.js", "viewer.js"].map((f) => path.join("ui", f));
 if (stale([path.join("ui", "bundle.js")], ...ui))
   require("esbuild").buildSync({
     entryPoints: ["ui/app.js"],

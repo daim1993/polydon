@@ -143,9 +143,9 @@ async function model(a, max) {
   let data,
     clips = [];
   if (f.ext === "gltf" || f.ext === "glb") {
-    data = await gltf().loadAsync(f.url);
-    clips = data.animations;
-    data = data.scene;
+    const file = await gltf().loadAsync(f.url);
+    clips = file.animations;
+    data = file.scene;
   } else if (f.ext === "obj") {
     const loader = new OBJLoader(manager);
     const lib = a.files.find((x) => x.ext === "mtl");
@@ -282,5 +282,57 @@ export function release(...objects) {
         m.dispose();
       }
     });
+  }
+}
+
+// For 3ds Max: the model as FBX, plus what each glTF material is made of.
+export async function convert(a) {
+  const { writeFbx } = await import("./fbx");
+  const file = await gltf().loadAsync(a.files[0].url),
+    { parser, scene } = file,
+    { json } = parser;
+  try {
+    const names = new Map();
+    const { text, size } = writeFbx(scene, (m) => {
+      const i = parser.associations.get(m)?.materials;
+      const name = "PD" + (i ?? "x") + "_" + (m.name || "Material").replace(/[^\p{L}\p{N} _.-]/gu, "_").slice(0, 40);
+      if (i !== undefined) names.set(name, i);
+      return name;
+    });
+    const images = {};
+    const use = async (t) => {
+      const texture = t && json.textures?.[t.index];
+      if (!texture) return null;
+      const i = texture.source ?? texture.extensions?.EXT_texture_webp?.source;
+      const image = json.images?.[i];
+      if (!image) return null;
+      if (!(i in images))
+        images[i] =
+          image.bufferView !== undefined
+            ? { bytes: new Uint8Array(await parser.getDependency("bufferView", image.bufferView)) }
+            : image.uri.startsWith("data:")
+              ? { bytes: new Uint8Array(await (await fetch(image.uri)).arrayBuffer()) }
+              : { uri: decodeURIComponent(image.uri) };
+      return i;
+    };
+    const materials = {};
+    for (const [name, i] of names) {
+      const m = json.materials[i],
+        p = m.pbrMetallicRoughness || {};
+      materials[name] = {
+        color: p.baseColorFactor || [1, 1, 1, 1],
+        metallic: p.metallicFactor ?? 1,
+        roughness: p.roughnessFactor ?? 1,
+        emissive: m.emissiveFactor || [0, 0, 0],
+        cutout: !!m.alphaMode && m.alphaMode !== "OPAQUE",
+        base: await use(p.baseColorTexture),
+        surface: await use(p.metallicRoughnessTexture),
+        normal: await use(m.normalTexture),
+        glow: await use(m.emissiveTexture),
+      };
+    }
+    return { fbx: text, size, materials, images };
+  } finally {
+    release(scene);
   }
 }
