@@ -81,6 +81,10 @@ const inbox = path.join(temp, "polydon-max-inbox-" + process.pid),
       };
     });
     await p.locator("article").first().click();
+    await p.evaluate(() => {
+      window.seen = [];
+      for (const n of ["pointerdown", "dragstart", "pointerup"]) addEventListener(n, (e) => window.seen.push(n + (e.shiftKey ? "+shift " : " ") + (e.target.className || e.target.tagName) + ` ${e.clientX},${e.clientY}`), true);
+    });
     const ratio = await p.evaluate(() => devicePixelRatio);
     const drag = async (program, title, shift) => {
       const exe = path.join(dir, program),
@@ -95,6 +99,7 @@ const inbox = path.join(temp, "polydon-max-inbox-" + process.pid),
         execFileSync(mover, [Math.round((box.x + 40) * ratio), Math.round((box.y + 20) * ratio), 820, 520, ...(shift ? ["shift"] : [])].map(String));
         await wait(1500);
         const text = fs.readFileSync(log, "utf8");
+        console.log("  page saw:", (await p.evaluate(() => window.seen.splice(0))).join(" > "));
         console.log(program, shift ? "with Shift:" : ":", text.trim().split("\n").join(", ").slice(0, 200));
         return text;
       } finally {
@@ -123,6 +128,10 @@ const inbox = path.join(temp, "polydon-max-inbox-" + process.pid),
     assert(Math.abs(message.drop.x - 820) < 4 && Math.abs(message.drop.y - 520) < 4, JSON.stringify(message.drop));
     assert.match(message.assets[0].file, /\.fbx$/);
 
+    // Other programs are not touched.
+    log = await drag("other.exe", "Other");
+    assert.match(log, /drop .*\.gltf/);
+
     // Shift keeps the original files. This also proves that the window can receive a drop.
     log = await drag("UnrealEditor.exe", title, true);
     assert.match(log, /drop .*\.gltf/);
@@ -131,10 +140,6 @@ const inbox = path.join(temp, "polydon-max-inbox-" + process.pid),
     log = await drag("blender.exe", "Blender");
     assert.match(log, /drop .*\.polydon/);
     assert.equal((await app.evaluate(() => global.sent)).length, 1);
-    // Other programs are not touched.
-    fs.rmSync(markers[1]);
-    log = await drag("other.exe", "Other");
-    assert.match(log, /drop .*\.gltf/);
   });
   console.log("Drop test passed");
 })()
